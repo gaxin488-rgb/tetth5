@@ -1,0 +1,14 @@
+{
+  "created_at_utc": "2026-11-28 19:22:23 UTC",
+  "project": "livesub",
+  "project_root": "D:\\sub\\sub_recovery_safe_20261120\\work",
+  "repository": "gaxin488-rgb/tetth5",
+  "files": [
+    {
+      "project_relative_path": "app/src/main/java/com/example/livesub/MainActivity.kt",
+      "backup_path": "backups/projects/livesub/2026/11/28/2026-11-28T19-22-23Z/files/app/src/main/java/com/example/livesub/MainActivity.kt",
+      "size_bytes": 116728,
+      "sha256": "77fef571a5f058581ba218e570b3eb24009495062cea0edf3b7dbd249ecc11f6"
+    }
+  ]
+}
