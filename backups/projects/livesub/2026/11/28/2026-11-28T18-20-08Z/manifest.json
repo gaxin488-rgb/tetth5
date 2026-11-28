@@ -1,0 +1,31 @@
+{
+  "format_version": 1,
+  "timestamp_utc": "2026-11-28 18:20:08 UTC",
+  "project_slug": "livesub",
+  "repository": "gaxin488-rgb/tetth5",
+  "project_root": "D:\\sub\\sub_recovery_safe_20261120\\work",
+  "files": [
+    {
+      "path": "app/src/main/java/com/example/livesub/AsrTranslatorEngine.kt",
+      "size_bytes": 190740,
+      "sha256": "6790c5653f8769875cb7ac440cf68436945cd2dcddc7904b2034ba0da9c1a25e",
+      "source_sha256": "6790c5653f8769875cb7ac440cf68436945cd2dcddc7904b2034ba0da9c1a25e"
+    },
+    {
+      "path": "app/src/main/java/com/example/livesub/SubtitleOverlayService.kt",
+      "size_bytes": 11899,
+      "sha256": "4668308d8f73418f47ee82938587b5596c310c6dacad4ad40ea927f402f18145",
+      "source_sha256": "4668308d8f73418f47ee82938587b5596c310c6dacad4ad40ea927f402f18145"
+    },
+    {
+      "path": "app/src/main/java/com/example/livesub/RealtimeQuality.kt",
+      "size_bytes": 6090,
+      "sha256": "c99fe8c37a156164d68a9eef64947af1449ac13a7ad37dc15fb974a2ca74af31",
+      "source_sha256": "c99fe8c37a156164d68a9eef64947af1449ac13a7ad37dc15fb974a2ca74af31"
+    }
+  ],
+  "agents_sha256": {
+    "D:\\AGENTS.md": "2c82d5fc86f8a08a6b9f0c89b17200153aae702cf8a81779475028223bb89816",
+    "D:\\sub\\AGENTS.md": "e5b9d39aad5d1c91ee36a19ab85141d3b8342d28dc675ef0e96b3953bf99d73f"
+  }
+}
