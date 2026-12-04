@@ -72,7 +72,7 @@ test('public Drive mode uses API key and still requires preview cookie',async()=
   assert.equal(url,'https://www.googleapis.com/drive/v3/files/test_fixture_ID_123?alt=media');
   assert.equal(opts.headers['x-goog-api-key'],'fixture-api-key');
   assert.equal(opts.headers.authorization,undefined);
-  assert.equal(opts.redirect,'error');
+  assert.equal(opts.redirect,'manual');
   assert.equal(opts.headers.range,'bytes=4-6');
   return new Response('456',{status:206,headers:{'content-range':'bytes 4-6/10','content-type':'video/mp4'}});
  });
@@ -83,4 +83,28 @@ test('public Drive mode uses API key and still requires preview cookie',async()=
  const cookie=res.headers.get('set-cookie').split(';')[0];
  const r=await call('/_drive-test/video.mp4',{headers:{cookie,range:'bytes=4-6'}});
  assert.equal(r.status,206);assert.equal(await r.text(),'456');assert.equal(calls.length,1);
+});
+
+test('follows bounded Google media redirect without forwarding the API key',async()=>{
+ const calls=[];
+ const w=makeWorker(async (url,opts)=>{
+  calls.push(url);
+  assert.equal(opts.headers.range,'bytes=4-6');
+  assert.equal(opts.redirect,'manual');
+  if(calls.length===1) {
+   assert.equal(opts.headers['x-goog-api-key'],'fixture-api-key');
+   return new Response(null,{status:302,headers:{location:'https://drive.usercontent.google.com/download?fixture=1'}});
+  }
+  assert.deepEqual(opts.headers,{range:'bytes=4-6'});
+  return new Response('456',{status:206,headers:{'content-range':'bytes 4-6/10','content-type':'video/mp4'}});
+ });
+ const en={DRIVE_TEST_ENABLED:'1',PREVIEW_CODE:code,DRIVE_FILE_ID:env.DRIVE_FILE_ID,DRIVE_PUBLIC_API_KEY:'fixture-api-key'};
+ const call=(p,opts)=>w.fetch(new Request(origin+p,opts),en);
+ const login=await call('/_drive-test/unlock',{method:'POST',headers:{origin},body:new URLSearchParams({code})});
+ const cookie=login.headers.get('set-cookie').split(';')[0];
+ const video=await call('/_drive-test/video.mp4',{headers:{cookie,range:'bytes=4-6'}});
+ assert.equal(video.status,206);assert.equal(await video.text(),'456');assert.equal(calls.length,2);
+ const no=makeWorker(async()=>new Response(null,{status:302,headers:{location:'https://attacker.example/collect'}}));
+ const bad=await no.fetch(new Request(origin+'/_drive-test/video.mp4',{headers:{cookie,range:'bytes=4-6'}}),en);
+ assert.equal(bad.status,502);assert.equal(bad.headers.get('x-cinezero-drive-error'),'redirect_host');
 });

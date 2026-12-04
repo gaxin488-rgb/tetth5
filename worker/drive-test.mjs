@@ -24,6 +24,25 @@ async function allowed(req, secret) {
   const exp=val.split(".")[0],now=Math.floor(Date.now()/1000);
   return Number(exp)>now && Number(exp)<=now+3600 && safeEq(val,await signSession(exp,secret));
 }
+function isMediaHost(host) {
+  return host === "drive.usercontent.google.com" || /^[a-z0-9-]+\.googleusercontent\.com$/i.test(host);
+}
+async function fetchMedia(fetcher, url, headers) {
+  const start = new URL(url);
+  let current = start;
+  for (let redirects=0; redirects<=3; redirects++) {
+    const same = current.origin === start.origin;
+    const h = same ? headers : (headers.range ? {range:headers.range} : {});
+    const r = await fetcher(current.href,{headers:h,redirect:"manual"});
+    if (r.status<300 || r.status>=400) return r;
+    const location=r.headers.get("location");
+    await r.body?.cancel().catch(()=>{});
+    if (!location || redirects===3) throw new Error("redirect_invalid");
+    const next=new URL(location,current);
+    if (next.protocol!=="https:" || next.port || next.username || next.password || (next.origin!==start.origin && !isMediaHost(next.hostname))) throw new Error("redirect_host");
+    current=next;
+  }
+}
 export function makeWorker(fetcher=fetch) {
   const tokenCache = new WeakMap();
   async function accessToken(env) {
@@ -71,23 +90,26 @@ export function makeWorker(fetcher=fetch) {
       const headers=apiKey ? {"x-goog-api-key":apiKey} : {authorization:"Bearer "+await accessToken(env)};
       if(head) headers.range="bytes=0-0";
       else if(requested) headers.range=requested;
-      const result=await fetcher(DRIVE+env.DRIVE_FILE_ID+"?alt=media",{headers,redirect:"error"});
+      const result=await fetchMedia(fetcher,DRIVE+env.DRIVE_FILE_ID+"?alt=media",headers);
       const range=result.headers.get("content-range");
       if(result.status===416) {
-        await result.body?.cancel();
+        await result.body?.cancel().catch(()=>{});
         return reply(null,416,range ? {"content-range":range,"accept-ranges":"bytes"}:{});
       }
       const type=result.headers.get("content-type")?.split(";")[0];
       if(![200,206].includes(result.status) || (headers.range && (result.status!==206 || !/^bytes \d+-\d+\/\d+$/.test(range||""))) || !["video/mp4","application/octet-stream"].includes(type)) {
-        await result.body?.cancel(); return reply("Drive không trả video hoặc không hỗ trợ đoạn được yêu cầu.",502);
+        await result.body?.cancel().catch(()=>{}); return reply("Drive không trả video hoặc không hỗ trợ đoạn được yêu cầu.",502,{"x-cinezero-drive-status":String(result.status)});
       }
       const out={"content-type":"video/mp4","accept-ranges":"bytes"};
       const length=head ? range.split("/")[1] : result.headers.get("content-length");
       if(length) out["content-length"]=length;
       if(!head && range) out["content-range"]=range;
-      if(head) await result.body?.cancel();
+      if(head) await result.body?.cancel().catch(()=>{});
       return reply(head?null:result.body,head?200:result.status,out);
-    }catch { return reply("Không kết nối được nguồn phát.",502); }
+    }catch(e) {
+      const reason=["redirect_invalid","redirect_host","drive_token"].includes(e.message) ? e.message : "fetch_error";
+      return reply("Không kết nối được nguồn phát.",502,{"x-cinezero-drive-error":reason});
+    }
   }};
 }
 export default makeWorker();
