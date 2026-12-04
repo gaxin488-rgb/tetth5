@@ -5,7 +5,6 @@
   const searchPanel = document.querySelector('#searchPanel');
   const searchInput = document.querySelector('#searchInput');
   const suggestions = document.querySelector('#searchSuggestions');
-  const mobileMenu = document.querySelector('#mobileMenu');
   let movies = [];
   let toastTimer;
   const subtitleCache = new Map();
@@ -18,7 +17,7 @@
 
   const store = {
     get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
-    set(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+    set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
   };
 
   const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
@@ -66,7 +65,7 @@
       }
     }
     movies = movies.map(normalizeMovieData);
-    if (!movies.length) throw new Error('Không có dữ liệu phim mẫu.');
+    if (!movies.length) throw new Error('Thư viện trống.');
   }
 
   function isFavorite(slug) { return store.get('cinezero_favorites', []).includes(slug); }
@@ -75,70 +74,99 @@
     const next = current.includes(slug) ? current.filter(x => x !== slug) : [...current, slug];
     store.set('cinezero_favorites', next);
     button?.classList.toggle('active', next.includes(slug));
-    button && (button.textContent = next.includes(slug) ? '♥' : '♡');
+    if (button) { button.textContent = next.includes(slug) ? '♥' : '♡'; button.setAttribute('aria-pressed', String(next.includes(slug))); }
     notify(next.includes(slug) ? 'Đã thêm vào danh sách' : 'Đã xóa khỏi danh sách');
   }
 
+  const filmHref = m => `#movie/${encodeURIComponent(m.slug)}`;
+  const typeLabel = m => m.type === 'series' ? 'Phim bộ' : 'Phim lẻ';
+  const searchKey = input => String(input || '').toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
+  const lookup = (m, query) => searchKey([m.title, m.original_title, m.country, ...m.genres].join(' ')).includes(searchKey(query));
+
   function card(m) {
-    return `<article class="movie-card" data-title="${esc(m.title)}">
+    const saved = isFavorite(m.slug);
+    return `<article class="movie-card cinema-card">
       <div class="poster-wrap">
-        <a href="#movie/${encodeURIComponent(m.slug)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}" loading="lazy"></a>
-        <span class="quality">${esc(m.quality || 'HD')}</span>
-        <span class="card-score">★ ${(7.6 + (Number(m.id || 1) % 18) / 10).toFixed(1)}</span>
-        <button class="favorite-button ${isFavorite(m.slug) ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Thêm ${esc(m.title)} vào danh sách">${isFavorite(m.slug) ? '♥' : '♡'}</button>
-        <div class="card-overlay"><div class="overlay-copy"><small>${esc(m.genres.slice(0,2).join(' · '))}</small><a class="play-circle" href="${watchHref(m)}" aria-label="Phát ${esc(m.title)}">▶</a></div></div>
+        <a href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" fetchpriority="low"></a>
+        <span class="quality">${esc(m.quality || typeLabel(m))}</span>
+        <button class="favorite-button ${saved ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Lưu ${esc(m.title)}" aria-pressed="${saved}">${saved ? '♥' : '♡'}</button>
       </div>
-      <h3><a href="#movie/${encodeURIComponent(m.slug)}">${esc(m.title)}</a></h3>
-      <div class="card-meta"><span>${esc(m.release_year)}</span><span>•</span><span>${m.type === 'series' ? `${esc(m.episode_count || '?')} tập` : `${esc(m.duration_minutes || '?')} phút`}</span></div>
+      <h3><a href="${filmHref(m)}">${esc(m.title)}</a></h3>
+      <div class="card-meta"><span>${esc(m.release_year || '—')}</span><span aria-hidden="true">·</span><span>${esc(m.type === 'series' && m.episode_count ? `${m.episode_count} tập` : typeLabel(m))}</span></div>
     </article>`;
   }
 
-  function rankedRow(list) {
-    return `<section class="section ranked-section"><div class="section-head"><div><span class="section-kicker">BẢNG XẾP HẠNG</span><h2>Top phim hôm nay</h2><p>Những nội dung được chú ý nhất trong thư viện</p></div><a class="text-link" href="#browse/all">Mở bảng phim →</a></div>
-      <div class="ranked-row">${list.slice(0,6).map((m,index)=>`<article class="ranked-card"><span class="rank-number">${index+1}</span><div class="rank-poster"><a href="#movie/${encodeURIComponent(m.slug)}"><img src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}"></a></div><div class="rank-info"><b>${esc(m.title)}</b><small>${esc(m.genres[0] || 'Điện ảnh')} · ${esc(m.release_year)}</small></div></article>`).join('')}</div></section>`;
+  function shelf(title, eyebrow, list, link) {
+    if (!list.length) return '';
+    return `<section class="cinema-shelf" aria-label="${esc(title)}"><header class="cinema-section-head"><div><span class="cinema-kicker">${esc(eyebrow)}</span><h2>${esc(title)}</h2></div><div class="shelf-actions"><button type="button" data-scroll="-1" aria-label="Cuộn ${esc(title)} sang trái">‹</button><button type="button" data-scroll="1" aria-label="Cuộn ${esc(title)} sang phải">›</button><a class="text-link" href="${link}">Xem tất cả <span aria-hidden="true">›</span></a></div></header><div class="cinema-shelf-track">${list.map(card).join('')}</div></section>`;
   }
 
-  function genreShowcase() {
-    const genres = allGenres().slice(0,8);
-    return `<section class="genre-showcase"><div><span class="section-kicker">CHỌN NHANH</span><h2>Hôm nay bạn muốn xem gì?</h2><p>Đi thẳng tới thể loại hợp tâm trạng của bạn.</p></div><div class="genre-cloud">${genres.map((g,i)=>`<button class="genre-tile genre-${(i%4)+1}" data-home-genre="${esc(g)}"><span>${['✦','⌁','◈','✺'][i%4]}</span>${esc(g)}</button>`).join('')}</div></section>`;
-  }
-
-  function row(title, subtitle, list, link = '') {
-    return `<section class="section"><div class="section-head"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div>${link ? `<a class="text-link" href="${link}">Xem tất cả →</a>` : ''}</div>
-      <div class="movie-row">${list.map(card).join('')}</div></section>`;
+  function recentWatches() {
+    const saved = store.get('cinezero_progress', {});
+    if (!saved || typeof saved !== 'object') return [];
+    return Object.entries(saved).reverse().flatMap(([id, seconds]) => {
+      const [slug, episode] = id.split(':');
+      const m = movies.find(movie => movie.slug === slug);
+      if (!m || !Number.isFinite(seconds) || seconds < 10) return [];
+      const ep = /^\d{1,3}$/.test(episode || '') ? Number(episode) : 0;
+      return [{m, ep, mins: Math.floor(seconds / 60), secs: String(seconds % 60).padStart(2, '0')}];
+    }).slice(0, 3);
   }
 
   function home() {
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
-    const newest = [...movies].sort((a,b) => (b.release_year || 0) - (a.release_year || 0));
+    const ordered = [featured, ...movies.filter(movie => movie.slug !== featured.slug)];
     const series = movies.filter(m => m.type === 'series');
     const movieList = movies.filter(m => m.type === 'movie');
-    app.innerHTML = `<section class="hero" style="background-image:url('${esc(featured.backdrop_url)}')">
-      <div class="hero-noise" aria-hidden="true"></div><div class="hero-content"><span class="eyebrow"><i></i> CINEZERO PREMIERE</span><h1>${esc(featured.title)}</h1>
-      <div class="meta"><span class="match">98% phù hợp</span><span>${esc(featured.release_year)}</span><span class="pill">${esc(featured.age_rating)}</span><span class="pill">${esc(featured.quality)}</span><span>${esc(featured.genres.join(' · '))}</span></div>
-      <p>${esc(featured.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(featured)}"><span class="button-icon">▶</span> Xem ngay</a><a class="button secondary" href="#movie/${encodeURIComponent(featured.slug)}">ⓘ Chi tiết</a></div>
-      <div class="hero-stats"><div><b>06</b><span>phim chọn lọc</span></div><div><b>0đ</b><span>chi phí nền tảng</span></div><div><b>24/7</b><span>sẵn sàng online</span></div></div></div>
-      <a class="scroll-cue" href="#featuredRows" aria-label="Cuộn xuống nội dung">Khám phá <span>↓</span></a>
-    </section><div class="content-wrap home-content" id="featuredRows">
-      ${rankedRow(newest)}
-      ${genreShowcase()}
-      ${row('Mới cập nhật','Nội dung mới nhất trong thư viện',newest,'#browse/all')}
-      ${row('Phim bộ đáng xem','Theo dõi từng tập, lưu tiến độ ngay trên trình duyệt',series,'#browse/series')}
-      ${row('Phim lẻ chọn lọc','Xem trọn vẹn trong một buổi tối',movieList,'#browse/movie')}
+    const recent = recentWatches();
+    app.innerHTML = `<div class="cinema-home cinema-container">
+      <section class="cinema-feature" aria-labelledby="cinemaFeatured">
+        <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
+        <div class="cinema-feature-copy">
+          <span class="cinema-kicker"><i aria-hidden="true"></i> TÂM ĐIỂM THƯ VIỆN</span>
+          <h1 id="cinemaFeatured">${esc(featured.title)}</h1>
+          <div class="cinema-facts"><span>${esc(typeLabel(featured))}</span>${featured.release_year ? `<span>${esc(featured.release_year)}</span>`:''}${featured.quality ? `<span class="cinema-quality">${esc(featured.quality)}</span>`:''}</div>
+          <p>${esc(featured.description)}</p>
+          <div class="hero-actions"><a class="button primary" href="${watchHref(featured)}"><span class="cinema-play" aria-hidden="true"></span> Xem phim</a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
+        </div>
+        <div class="cinema-feature-index" aria-hidden="true"><b>01</b><span></span><small>TIÊU ĐIỂM</small></div>
+      </section>
+      ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
+      ${shelf('Trong thư viện','KHÁM PHÁ',ordered,'#browse/all')}
+      ${shelf('Phim bộ','XEM THEO TẬP',series,'#browse/series')}
+      ${shelf('Phim lẻ','XEM TRỌN BỘ PHIM',movieList,'#browse/movie')}
     </div>`;
     bindCards();
-    document.querySelectorAll('[data-home-genre]').forEach(button => button.addEventListener('click', () => browse('all', button.dataset.homeGenre)));
+    app.querySelectorAll('[data-scroll]').forEach(button => button.addEventListener('click', () => {
+      const track = button.closest('.cinema-shelf').querySelector('.cinema-shelf-track');
+      track.scrollBy({left: Math.round(track.clientWidth * .74) * Number(button.dataset.scroll), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    }));
   }
 
-  function browse(type = 'all', selectedGenre = '') {
-    let list = type === 'all' ? movies : movies.filter(m => m.type === type);
-    if (selectedGenre) list = list.filter(m => m.genres.includes(selectedGenre));
-    const label = type === 'movie' ? 'Phim lẻ' : type === 'series' ? 'Phim bộ' : 'Tất cả phim';
-    app.innerHTML = `<header class="page-top"><span class="eyebrow">Thư viện CineZero</span><h1>${label}</h1><p>${list.length} nội dung đang hiển thị</p>
-      <div class="filters"><button class="filter-chip ${!selectedGenre?'active':''}" data-genre="">Tất cả</button>${allGenres().map(g => `<button class="filter-chip ${g===selectedGenre?'active':''}" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}</div></header>
-      <div class="content-wrap"><div class="movie-grid">${list.map(card).join('')}</div></div>`;
-    document.querySelectorAll('[data-genre]').forEach(button => button.addEventListener('click', () => browse(type, button.dataset.genre)));
-    bindCards();
+  function browse(type = 'all') {
+    const filters = {all:'Thư viện phim', movie:'Phim lẻ', series:'Phim bộ'};
+    if (!Object.hasOwn(filters, type)) type = 'all';
+    const scope = type === 'all' ? movies : movies.filter(m => m.type === type);
+    const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
+    app.innerHTML = `<div class="cinema-container cinema-catalog"><header class="cinema-page-title">
+        <span class="cinema-kicker"><i aria-hidden="true"></i> BỘ SƯU TẬP CINEZERO</span><h1>${filters[type]}</h1><p>Tìm nhanh bộ phim bạn muốn xem.</p>
+      </header><section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
+        <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
+      </section><div class="cinema-results-head"><p id="catalogCount" role="status"></p><button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button></div><div id="catalogResults"></div></div>`;
+    const find=app.querySelector('#catalogFind'), genre=app.querySelector('#catalogGenre'), sort=app.querySelector('#catalogSort');
+    const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
+    const repaint=()=>{
+      let list=scope.filter(m=>(!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
+      if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
+      if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
+      count.textContent=`${list.length} kết quả`;
+      reset.hidden=!(find.value || genre.value || sort.value!=='library');
+      results.innerHTML=list.length ? `<div class="movie-grid cinema-grid">${list.map(card).join('')}</div>` : '<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử nhập tên khác hoặc bỏ bớt bộ lọc.</p></div>';
+      bindCards();
+    };
+    find.addEventListener('input', repaint); genre.addEventListener('change',repaint); sort.addEventListener('change',repaint);
+    reset.addEventListener('click',()=>{find.value='';genre.value='';sort.value='library';repaint();find.focus()});
+    repaint();
   }
 
   function detail(slug) {
@@ -148,7 +176,7 @@
       <img class="detail-poster" src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}"><div class="detail-info"><span class="eyebrow">${m.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><h1>${esc(m.title)}</h1><div class="original">${esc(m.original_title || '')}</div>
       <div class="meta"><span>${esc(m.release_year)}</span><span class="pill">${esc(m.age_rating)}</span><span class="pill">${esc(m.quality)}</span><span>${esc(meta(m))}</span></div>
       <p class="description">${esc(m.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(m)}">▶ Xem ngay</a><button class="button secondary" id="detailFavorite">${isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'}</button></div></div></div></section>
-      <section class="detail-body"><div class="section-head"><div><h2>Thông tin phim</h2><p>Nội dung mẫu có thể chỉnh trong D1 hoặc file JSON.</p></div></div><div class="facts">
+      <section class="detail-body"><div class="section-head"><div><h2>Thông tin phim</h2><p>Thể loại, thời lượng và thông tin phát hành.</p></div></div><div class="facts">
       <div class="fact"><span>Thể loại</span>${esc(m.genres.join(', '))}</div>${m.tags?.length ? `<div class="fact"><span>Từ khóa</span>${esc(m.tags.join(', '))}</div>` : ''}<div class="fact"><span>Quốc gia</span>${esc(m.country || 'Đang cập nhật')}</div><div class="fact"><span>Thời lượng</span>${esc(meta(m))}</div><div class="fact"><span>Trạng thái</span>${m.status === 'published' ? 'Đã xuất bản' : 'Bản nháp'}</div></div></section>`;
     document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'; });
   }
@@ -315,8 +343,7 @@
   }
 
   function searchResults(query) {
-    const q = query.trim().toLocaleLowerCase('vi');
-    const list = movies.filter(m => [m.title,m.original_title,m.country,...m.genres].join(' ').toLocaleLowerCase('vi').includes(q));
+    const list = movies.filter(m => lookup(m, query));
     app.innerHTML = `<header class="page-top"><span class="eyebrow">Kết quả tìm kiếm</span><h1>“${esc(query)}”</h1><p>Tìm thấy ${list.length} nội dung</p></header><div class="content-wrap">${list.length ? `<div class="movie-grid">${list.map(card).join('')}</div>` : `<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử tên khác hoặc chọn một thể loại rộng hơn.</p></div>`}</div>`;
     bindCards();
   }
@@ -328,29 +355,29 @@
   }
 
   function route() {
+    if (location.hash === '#app') { app.focus(); return; }
     window.scrollTo(0,0); closePanels();
     const hash = location.hash.slice(1) || 'home'; const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
     const episode = Number(decodeURIComponent(rawEpisode || '')) || 0;
-    document.querySelectorAll('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === (name === 'browse' ? value : name)));
+    document.querySelectorAll('[data-nav]').forEach(a => { const selected=a.dataset.nav === (name === 'browse' ? value : name); a.classList.toggle('active', selected); if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current'); });
     if (name === 'home') home(); else if (name === 'browse') browse(value || 'all'); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
   }
 
-  function closePanels() { searchPanel.hidden = true; mobileMenu.hidden = true; document.querySelector('#menuToggle').setAttribute('aria-expanded','false'); }
+  function closePanels() { searchPanel.hidden = true; }
   function updateSuggestions() {
     const q = searchInput.value.trim().toLocaleLowerCase('vi');
     if (!q) { suggestions.innerHTML = ''; return; }
-    const list = movies.filter(m => [m.title,...m.genres].join(' ').toLocaleLowerCase('vi').includes(q)).slice(0,5);
+    const list = movies.filter(m => lookup(m,q)).slice(0,5);
     suggestions.innerHTML = list.map(m => `<a class="suggestion" href="#movie/${encodeURIComponent(m.slug)}"><img src="${esc(m.poster_url)}" alt=""><span><b>${esc(m.title)}</b><small>${esc(meta(m))}</small></span></a>`).join('') || '<div class="suggestion">Không có gợi ý phù hợp</div>';
   }
 
-  document.querySelector('#searchToggle').addEventListener('click', () => { mobileMenu.hidden=true; searchPanel.hidden=!searchPanel.hidden; if(!searchPanel.hidden) searchInput.focus(); });
+  document.querySelector('#searchToggle').addEventListener('click', () => { searchPanel.hidden=!searchPanel.hidden; if(!searchPanel.hidden) searchInput.focus(); });
   document.querySelector('#searchClose').addEventListener('click', closePanels);
   document.querySelector('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q=searchInput.value.trim(); if(q) location.hash=`search/${encodeURIComponent(q)}`; });
   searchInput.addEventListener('input', updateSuggestions);
-  document.querySelector('#menuToggle').addEventListener('click', e => { searchPanel.hidden=true; mobileMenu.hidden=!mobileMenu.hidden; e.currentTarget.setAttribute('aria-expanded', String(!mobileMenu.hidden)); });
   window.addEventListener('scroll', () => document.querySelector('#siteHeader').classList.toggle('scrolled', scrollY > 30), {passive:true});
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanels(); });
 
-  loadMovies().then(route).catch(error => { console.error(error); app.innerHTML='<div class="page-top"><h1>Không thể tải dữ liệu</h1><p>Kiểm tra file public/data/movies.json.</p></div>'; });
+  loadMovies().then(route).catch(error => { console.error(error); app.innerHTML='<div class="page-top"><h1>Không thể tải dữ liệu</h1><p>Thư viện chưa tải được. Hãy thử làm mới trang.</p></div>'; });
 })();
