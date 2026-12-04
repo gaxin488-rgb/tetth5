@@ -19,7 +19,7 @@ function harness({deny=false,ignoreRange=false}={}) {
   }
   assert.match(url,/test_fixture_ID_123\?alt=media$/);
   assert.equal(opts.headers.authorization,'Bearer fake');
-  if(deny) return new Response('denied',{status:403});
+  if(deny) return Response.json({error:{details:[{reason:'API_KEY_HTTP_REFERRER_BLOCKED'}],message:'private hint'}},{status:403});
   if(opts.headers.range==='bytes=999-') return new Response(null,{status:416,headers:{'content-range':'bytes */10'}});
   if(ignoreRange || !opts.headers.range) return new Response('0123456789',{headers:{'content-type':'video/mp4','content-length':'10'}});
   let head=opts.headers.range==='bytes=0-0';
@@ -60,7 +60,8 @@ test('no arbitrary URL, corrupted range is blocked, upstream refusal is not publ
  const h=harness({deny:true});const cookie=await h.cookie();
  assert.equal((await h.call('/_drive-test/video.mp4',{headers:{cookie,range:'bytes=0-1,3-6'}})).status,400);
  assert.equal((await h.call('/not-a-media-url',{headers:{cookie}})).status,404);
- assert.equal((await h.call('/_drive-test/video.mp4',{headers:{cookie}})).status,502);
+ const refused=await h.call('/_drive-test/video.mp4',{headers:{cookie}});
+ assert.equal(refused.status,502);assert.equal(refused.headers.get('x-cinezero-drive-reason'),'API_KEY_HTTP_REFERRER_BLOCKED');assert.doesNotMatch(await refused.text(),/private hint/);
  const i=harness({ignoreRange:true});
  assert.equal((await i.call('/_drive-test/video.mp4',{headers:{cookie,range:'bytes=4-6'}})).status,502);
 });

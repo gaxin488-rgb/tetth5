@@ -43,6 +43,30 @@ async function fetchMedia(fetcher, url, headers) {
     current=next;
   }
 }
+async function googleFailureReason(res) {
+  const allowed = new Set([
+    "API_KEY_INVALID","API_KEY_SERVICE_BLOCKED","API_KEY_HTTP_REFERRER_BLOCKED","API_KEY_IP_ADDRESS_BLOCKED",
+    "SERVICE_DISABLED","ACCESS_NOT_CONFIGURED","CONSUMER_INVALID","PERMISSION_DENIED",
+    "accessNotConfigured","forbidden","insufficientFilePermissions","downloadQuotaExceeded","rateLimitExceeded","userRateLimitExceeded",
+    "cannotDownloadFile","fileNotDownloadable","notFound","keyInvalid","dailyLimitExceeded"
+  ]);
+  if (!/(?:application\/json|application\/problem\+json)/i.test(res.headers.get("content-type")||"") || !res.body) return "";
+  const reader=res.body.getReader();
+  try {
+    let total=0, data="";
+    const decoder=new TextDecoder();
+    for (;;) {
+      const {done,value}=await reader.read();
+      if(done) break;
+      total+=value.byteLength;
+      if(total>16384) return "";
+      data+=decoder.decode(value,{stream:true});
+    }
+    const err=JSON.parse(data+decoder.decode()).error||{};
+    return [...(err.details||[]).map(e=>e.reason),...(err.errors||[]).map(e=>e.reason),err.status].find(x=>allowed.has(x))||"";
+  } catch {return "";}
+  finally {await reader.cancel().catch(()=>{});}
+}
 export function makeWorker(fetcher=fetch) {
   const tokenCache = new WeakMap();
   async function accessToken(env) {
@@ -98,7 +122,11 @@ export function makeWorker(fetcher=fetch) {
       }
       const type=result.headers.get("content-type")?.split(";")[0];
       if(![200,206].includes(result.status) || (headers.range && (result.status!==206 || !/^bytes \d+-\d+\/\d+$/.test(range||""))) || !["video/mp4","application/octet-stream"].includes(type)) {
-        await result.body?.cancel().catch(()=>{}); return reply("Drive không trả video hoặc không hỗ trợ đoạn được yêu cầu.",502,{"x-cinezero-drive-status":String(result.status)});
+        const reason=result.status>=400 ? await googleFailureReason(result) : "";
+        if (!result.bodyUsed) await result.body?.cancel().catch(()=>{});
+        const diag={"x-cinezero-drive-status":String(result.status)};
+        if(reason) diag["x-cinezero-drive-reason"]=reason;
+        return reply("Drive không trả video hoặc không hỗ trợ đoạn được yêu cầu.",502,diag);
       }
       const out={"content-type":"video/mp4","accept-ranges":"bytes"};
       const length=head ? range.split("/")[1] : result.headers.get("content-length");
