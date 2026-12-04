@@ -10,7 +10,7 @@ function safeEq(a, b) {
   return diff === 0;
 }
 function reply(body, status=200, headers={}) { return new Response(body, {status, headers:{...base, ...headers}}); }
-function html(body, status=200) { return reply('<!doctype html><html lang="vi"><meta charset="utf-8"><title>CineZero Preview</title>'+body+'</html>',status,{"content-type":"text/html; charset=utf-8","content-security-policy":policy}); }
+function html(body, status=200, headers={}) { return reply('<!doctype html><html lang="vi"><meta charset="utf-8"><title>CineZero Preview</title>'+body+'</html>',status,{"content-type":"text/html; charset=utf-8","content-security-policy":policy, ...headers}); }
 function b64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
@@ -100,7 +100,7 @@ export function makeWorker(fetcher=fetch) {
     const auth=await allowed(req,secret);
     if (pathname==="/_drive-test") {
       if (auth) return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1"});
-      return html('<h1>CineZero: thử nguồn Drive</h1><form method="post" action="/_drive-test/unlock"><label>Mã xem thử <input name="code" type="password" required></label> <button>Vào xem</button></form>');
+      return html('<h1>CineZero: thử nguồn Drive</h1><form method="post" action="/_drive-test/unlock"><label>Mã xem thử <input name="code" type="password" required></label> <button>Vào xem</button></form>',200,{"referrer-policy":"same-origin"});
     }
     if(pathname!=="/_drive-test/video.mp4") return reply(null,404);
     if(!auth) return reply(null,403);

@@ -40,6 +40,16 @@ test('video and captions closed without signed cookie',async()=>{
  assert.equal((await h.unlock(code,'https://other.example')).status,403);
  assert.equal(h.calls.length,0);
 });
+test('preview form preserves Origin only for same-origin submission',async()=>{
+ const h=harness();
+ const page=await h.call('/_drive-test');
+ assert.equal(page.status,200);
+ assert.equal(page.headers.get('referrer-policy'),'same-origin');
+ assert.match(page.headers.get('content-security-policy'),/form-action 'self'/);
+ assert.equal((await h.unlock(code,'null')).status,403);
+ assert.equal((await h.unlock(code,origin)).status,303);
+ assert.equal((await h.call('/_drive-test/video.mp4')).headers.get('referrer-policy'),'no-referrer');
+});
 test('opens existing player and streams complete MP4',async()=>{
  const h=harness();const cookie=await h.cookie();
  assert.equal((await h.call('/_drive-test',{headers:{cookie}})).headers.get('location'),'/?cineDrive=1#watch/yosuga-no-sora/1');
