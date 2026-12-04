@@ -6,11 +6,13 @@ import app from '../worker/index.js';
 const host='https://2ten.dpdns.org';
 const call=(path,env={},origin=host)=>app.fetch(new Request(origin+path),env);
 test('Drive paths are disabled by default and not routed on another domain', async()=>{
- const env={DRIVE_TEST_ENABLED:'1',PREVIEW_CODE:'36ee50dda319906897e98c6ba99ad0ad'};
+ const env={DRIVE_TEST_ENABLED:'1'};
  assert.equal((await call('/_drive-test')).status,404);
  assert.equal((await call('/_drive-test',env,'https://other.example')).status,404);
- assert.equal((await call('/_drive-test/video.mp4',env)).status,403);
- assert.match(await (await call('/_drive-test',env)).text(),/Mã xem thử/);
+ assert.equal((await call('/_drive-test/video.mp4',env)).status,503);
+ const preview=await call('/_drive-test',env);
+ assert.equal(preview.status,303);
+ assert.equal(preview.headers.get('set-cookie'),null);
 });
 test('existing R2 subtitles and normal web routes are unchanged', async()=>{
  const env={ASSETS:{fetch:()=>new Response('existing site')},VIDEO_BUCKET:{get:async key=>{

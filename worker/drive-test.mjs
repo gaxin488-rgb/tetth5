@@ -1,28 +1,10 @@
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const DRIVE = "https://www.googleapis.com/drive/v3/files/";
 const enc = new TextEncoder();
-const base = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
-const policy = "default-src 'none'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-function safeEq(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i=0; i<a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
+const base = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" };
 function reply(body, status=200, headers={}) { return new Response(body, {status, headers:{...base, ...headers}}); }
-function html(body, status=200, headers={}) { return reply('<!doctype html><html lang="vi"><meta charset="utf-8"><title>CineZero Preview</title>'+body+'</html>',status,{"content-type":"text/html; charset=utf-8","content-security-policy":policy, ...headers}); }
 function b64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-}
-async function signSession(exp, secret) {
-  const key = await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  return exp+"."+b64url(new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode("cinezero-ep01:"+exp))));
-}
-async function allowed(req, secret) {
-  const val = req.headers.get("cookie")?.match(/(?:^|;\s*)__Host-cinepreview=(\d{10}\.[\w-]{43})(?:;|$)/)?.[1];
-  if (!val) return false;
-  const exp=val.split(".")[0],now=Math.floor(Date.now()/1000);
-  return Number(exp)>now && Number(exp)<=now+3600 && safeEq(val,await signSession(exp,secret));
 }
 function isMediaHost(host) {
   return host === "drive.usercontent.google.com" || /^[a-z0-9-]+\.googleusercontent\.com$/i.test(host);
@@ -87,23 +69,10 @@ export function makeWorker(fetcher=fetch) {
   }
   return {async fetch(req,env) {
     const {pathname}=new URL(req.url);
-    const secret=env.PREVIEW_CODE;
-    if (env.DRIVE_TEST_ENABLED !== "1" || !secret || !/^[0-9a-f]{32,128}$/i.test(secret)) return reply(null,404);
-    if (pathname==="/_drive-test/unlock" && req.method==="POST") {
-      if(req.headers.get("origin")!==new URL(req.url).origin || !req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) return reply("Từ chối yêu cầu.",403);
-      const code=(await req.formData()).get("code");
-      if(typeof code!=="string" || !safeEq(code,secret)) return html('<p>Mã không đúng. Quay lại và thử lại.</p>',403);
-      const signed=await signSession(String(Math.floor(Date.now()/1000)+3600),secret);
-      return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1","set-cookie":"__Host-cinepreview="+signed+"; Max-Age=3600; Path=/; Secure; HttpOnly; SameSite=Strict"});
-    }
+    if (env.DRIVE_TEST_ENABLED !== "1") return reply(null,404);
+    if (pathname!=="/_drive-test" && pathname!=="/_drive-test/video.mp4") return reply(null,404);
     if (req.method!=="GET" && req.method!=="HEAD") return reply(null,405,{allow:"GET, HEAD"});
-    const auth=await allowed(req,secret);
-    if (pathname==="/_drive-test") {
-      if (auth) return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1"});
-      return html('<h1>CineZero: thử nguồn Drive</h1><form method="post" action="/_drive-test/unlock"><label>Mã xem thử <input name="code" type="password" required></label> <button>Vào xem</button></form>',200,{"referrer-policy":"same-origin"});
-    }
-    if(pathname!=="/_drive-test/video.mp4") return reply(null,404);
-    if(!auth) return reply(null,403);
+    if (pathname==="/_drive-test") return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1"});
     try {
       const head=req.method==="HEAD";
       if(!/^[A-Za-z0-9_-]{10,128}$/.test(env.DRIVE_FILE_ID||"")) return reply("Chưa cấu hình quyền đọc MP4.",503);
