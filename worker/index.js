@@ -1,3 +1,4 @@
+import driveTest from "./drive-test.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 
@@ -7,6 +8,10 @@ export default {
     try {
       if (url.pathname === '/health' || url.pathname === '/api/health') {
         return json({ ok: true, service: 'cinezero', database: Boolean(env.DB), storage: Boolean(env.VIDEO_BUCKET), time: new Date().toISOString() });
+      }
+      if (url.pathname === '/_drive-test' || url.pathname.startsWith('/_drive-test/')) {
+        if (url.hostname !== '2ten.dpdns.org') return new Response(null, {status:404,headers:{'cache-control':'no-store'}});
+        return driveTest.fetch(request, env);
       }
       if (url.pathname.startsWith('/media/')) return serveMedia(request, env, url.pathname.slice(7));
       if (url.pathname.startsWith('/api/')) return handleApi(request, env, ctx, url);

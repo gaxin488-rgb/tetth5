@@ -282,14 +282,18 @@
     const episodeLabel = selectedEpisode ? `Tập ${String(episodeNumber).padStart(2, '0')}` : '';
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
-    const source = sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl;
-    const watchKey = `${slug}:${episodeNumber || 0}`;
+    const driveTest = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1
+      && new URLSearchParams(location.search).get('cineDrive') === '1';
+    const source = driveTest ? '/_drive-test/video.mp4'
+      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl);
+    const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const progressMap = store.get('cinezero_progress', {});
-    const progress = progressMap[watchKey] ?? progressMap[slug] ?? 0;
+    const progress = progressMap[watchKey] ?? (driveTest ? 0 : progressMap[slug]) ?? 0;
     const episodePicker = episodes.length > 1
       ? `<div class='episode-picker'><label for='episodeSelect'>Chọn tập</label><select id='episodeSelect'>${episodes.map(episode => `<option value='${Number(episode.episode_number)}' ${Number(episode.episode_number) === episodeNumber ? 'selected' : ''}>${esc(episode.title || `Tập ${String(episode.episode_number).padStart(2, '0')}`)}</option>`).join('')}</select></div>`
       : episodes.length === 1 ? `<span class='episode-count'>${esc(episodeLabel)}</span>` : '';
-    app.innerHTML = `<section class='watch-page'><div class='player-shell'><div class='player-wrap'>${source ? `<video id='videoPlayer' controls playsinline preload='metadata' poster='${esc(m.backdrop_url)}'><source src='${esc(source)}' type='video/mp4'>Trình duyệt không hỗ trợ video HTML5.</video><div class='subtitle-overlay' id='subtitleOverlay' aria-live='polite'></div>` : `<div class='player-empty'><div><h2>Chưa có video cho ${esc(episodeLabel || 'phim này')}</h2><p>Hãy upload bản MP4 lên R2 và cập nhật <strong>video_key</strong> của tập trong D1.</p><code>${esc(sourceKey || `episodes/${m.slug}/episode-${String(episodeNumber || 1).padStart(2, '0')}.mp4`)}</code></div></div>`}</div>
+    const driveNote = driveTest ? '<p role="status">Đang thử MP4 từ Google Drive. <a href="/#watch/yosuga-no-sora/1">Quay về nguồn thường</a> · <a href="/_drive-test">Mở lại quyền xem thử</a></p>' : '';
+    app.innerHTML = `<section class='watch-page'>${driveNote}<div class='player-shell'><div class='player-wrap'>${source ? `<video id='videoPlayer' controls playsinline preload='metadata' poster='${esc(m.backdrop_url)}'><source src='${esc(source)}' type='video/mp4'>Trình duyệt không hỗ trợ video HTML5.</video><div class='subtitle-overlay' id='subtitleOverlay' aria-live='polite'></div>` : `<div class='player-empty'><div><h2>Chưa có video cho ${esc(episodeLabel || 'phim này')}</h2><p>Hãy upload bản MP4 lên R2 và cập nhật <strong>video_key</strong> của tập trong D1.</p><code>${esc(sourceKey || `episodes/${m.slug}/episode-${String(episodeNumber || 1).padStart(2, '0')}.mp4`)}</code></div></div>`}</div>
       <div class='watch-info'><div><span class='eyebrow'>Đang xem</span><h1>${esc(m.title)}${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</h1><div class='meta'><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div><div class='watch-actions'><a class='button secondary' href='#movie/${encodeURIComponent(m.slug)}'>ⓘ Chi tiết</a><button class='button secondary' id='watchFavorite'>${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></div>
       ${episodePicker ? `<div class='episode-toolbar'>${episodePicker}</div>` : ''}
       ${source ? `<div class='subtitle-tools'><p class='subtitle-status' id='subtitleStatus' hidden></p></div>` : ''}
@@ -308,7 +312,7 @@
       });
       let lastSaved = 0;
       video.addEventListener('timeupdate', () => { if (video.currentTime - lastSaved > 5) { const p = store.get('cinezero_progress', {}); p[watchKey] = Math.floor(video.currentTime); store.set('cinezero_progress', p); lastSaved = video.currentTime; } });
-      video.addEventListener('play', () => { if (!IS_FILE_PREVIEW) fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }).catch(() => {}); });
+      video.addEventListener('play', () => { if (!IS_FILE_PREVIEW && !driveTest) fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }).catch(() => {}); });
       attachSubtitles(video, slug, episodeNumber);
     }
   }
