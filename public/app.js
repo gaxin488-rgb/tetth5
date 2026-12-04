@@ -24,7 +24,8 @@
   const slugify = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const allGenres = () => [...new Set(movies.flatMap(m => Array.isArray(m.genres) ? m.genres : String(m.genres || '').split('||')))].filter(Boolean);
   const meta = m => `${m.release_year || '—'} · ${m.type === 'series' ? `${m.episode_count || '?'} tập` : `${m.duration_minutes || '?'} phút`}`;
-  const watchHref = m => `#watch/${encodeURIComponent(m.slug)}${m.type === 'series' ? '/1' : ''}`;
+  const watchHref = m => !IS_FILE_PREVIEW && m.slug === 'yosuga-no-sora'
+    ? '/_drive-test' : `#watch/${encodeURIComponent(m.slug)}${m.type === 'series' ? '/1' : ''}`;
 
   function normalizeMovieData(movie) {
     return {
@@ -117,7 +118,6 @@
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
     const ordered = [featured, ...movies.filter(movie => movie.slug !== featured.slug)];
     const series = movies.filter(m => m.type === 'series');
-    const movieList = movies.filter(m => m.type === 'movie');
     const recent = recentWatches();
     app.innerHTML = `<div class="cinema-home cinema-container">
       <section class="cinema-feature" aria-labelledby="cinemaFeatured">
@@ -134,7 +134,6 @@
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
       ${shelf('Trong thư viện','KHÁM PHÁ',ordered,'#browse/all')}
       ${shelf('Phim bộ','XEM THEO TẬP',series,'#browse/series')}
-      ${shelf('Phim lẻ','XEM TRỌN BỘ PHIM',movieList,'#browse/movie')}
     </div>`;
     bindCards();
     app.querySelectorAll('[data-scroll]').forEach(button => button.addEventListener('click', () => {
