@@ -46,3 +46,32 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opa
 @keyframes heroIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}@keyframes bob{50%{transform:translateY(6px)}}
 @media(max-width:900px){.genre-showcase{grid-template-columns:1fr}.genre-cloud{grid-template-columns:repeat(2,1fr)}.hero-stats{gap:17px}.ranked-row{grid-auto-columns:280px}}
 @media(max-width:640px){.hero{min-height:86vh;padding-bottom:72px}.hero h1{font-size:48px}.hero-stats{display:none}.scroll-cue{display:none}.home-content{margin-top:0}.genre-showcase{padding:24px 18px}.genre-cloud{grid-template-columns:1fr 1fr}.genre-tile{min-height:74px}.ranked-card{height:158px;grid-template-columns:72px 94px 1fr}.rank-number{font-size:108px}.rank-poster{height:142px}.movie-row{grid-auto-columns:155px}.movie-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px}.brand-copy small{display:none}}
+
+/* CineZero watch workspace */
+.watch-refresh{max-width:1440px;margin-inline:auto;padding-top:clamp(22px,4vw,54px)}
+.watch-refresh .watch-heading{margin-bottom:20px}
+.watch-back{display:inline-block;margin-bottom:17px;color:#c3cbda;text-decoration:none;font-size:.9rem}
+.watch-back:hover{color:#fff;text-decoration:underline}
+.watch-refresh .watch-info{padding:0;gap:16px;align-items:flex-end}
+.watch-refresh .watch-info h1{margin:4px 0 9px;font-size:clamp(1.8rem,4vw,3rem);line-height:1.08;text-wrap:balance}
+.watch-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,280px);gap:16px;align-items:start}
+.watch-refresh .player-shell,.watch-panel{overflow:hidden;border:1px solid #293144;background:#111722;border-radius:17px}
+.watch-refresh .player-wrap{position:relative;background:#05070b}
+.watch-refresh .player-wrap video{display:block;width:100%;max-height:min(70vh,820px);object-fit:contain}
+.watch-refresh .player-empty{min-height:230px;display:grid;align-content:center;justify-items:center;gap:12px;text-align:center;padding:24px;color:#dee5f0}
+.watch-refresh .player-empty[hidden]{display:none!important}
+.watch-refresh #videoUnavailable:not([hidden]){position:absolute;inset:0;min-height:0;background:#0b1019eb}
+.watch-sidebar{display:grid;gap:12px}
+.watch-panel{padding:16px;min-width:0}
+.watch-panel h2,.watch-panel label{display:block;font-size:1rem;font-weight:700;margin:0 0 8px}
+.watch-panel p{color:#b9c3d4;font-size:.86rem;margin:0}
+.watch-panel select{width:100%;padding:9px 10px;border:1px solid #39455b;background:#191f2b;color:#f6f8fd;border-radius:8px}
+.watch-panel select:disabled{opacity:.65}
+.watch-panel .subtitle-status{margin-top:9px;line-height:1.4}
+.watch-episodes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.watch-episode{display:grid;place-items:center;min-height:40px;font-size:.86rem;text-decoration:none;border:1px solid #39455b;border-radius:8px;color:#eaf1fc}
+.watch-episode[aria-current="page"]{background:#8be4dd;border-color:#8be4dd;color:#102223;font-weight:800}
+.watch-refresh :is(a,button,select):focus-visible{outline:2px solid #9df0e9;outline-offset:3px}
+.watch-refresh .progress-card{margin:0;padding:16px 20px;border-radius:0}
+@media(max-width:760px){.watch-layout{grid-template-columns:minmax(0,1fr)}.watch-refresh .watch-info{align-items:flex-start;flex-wrap:wrap}.watch-refresh .player-empty{min-height:140px}.watch-episodes{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:380px){.watch-episodes{grid-template-columns:repeat(4,minmax(0,1fr))}}

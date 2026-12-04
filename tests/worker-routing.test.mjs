@@ -35,3 +35,32 @@ test('existing player only selects Drive for explicit opt-in on episode 01', asy
  assert.equal(mode('other',1,'?cineDrive=1')[0],'/media/episodes/existing.mp4');
  assert.equal(mode('yosuga-no-sora',1,'?cineDrive=1',true)[0],'old.mp4');
 });
+test('subtitle API skips old records after their R2 files are removed', async()=>{
+ const rows=[
+  {id:1,language_code:'vi',label:'Tiếng Việt',r2_key:'subtitles/demo/deleted.vtt',episode_id:2},
+  {id:2,language_code:'en',label:'English',r2_key:'subtitles/demo/active.vtt',episode_id:2}
+ ];
+ const env={
+  DB:{prepare:()=>({bind:()=>({all:async()=>({results:rows})})})},
+  VIDEO_BUCKET:{head:async key=>key.endsWith('/active.vtt')?{}:null}
+ };
+ const r=await call('/api/movies/demo/subtitles?episode=2',env);
+ assert.equal(r.status,200);
+ assert.deepEqual((await r.json()).subtitles.map(x=>x.id),[2]);
+});
+test('watch enables at most one external subtitle and starts disabled', async()=>{
+ const src=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ assert.doesNotMatch(src,/subtitleOverlay|function parseVtt/);
+ const fn=src.slice(src.indexOf('  async function attachSubtitles('),src.indexOf('  async function watch('));
+ const status={}, nodes=[];
+ const select={value:'off',disabled:true,appendChild(){},addEventListener(_,fn){this.change=fn}};
+ const video={isConnected:true,closest:()=>({querySelector:id=>id==='#subtitleSelect'?select:status}),appendChild:n=>nodes.push(n)};
+ const document={createElement:()=>({track:{mode:'disabled'},addEventListener(){},remove(){nodes.splice(nodes.indexOf(this),1)}})};
+ const tracks=['vi','en'].map(language_code=>({url:'/media/subtitles/demo/'+language_code+'.vtt',language_code}));
+ const sandbox={IS_FILE_PREVIEW:false,subtitleCache:new Map([['demo:1',tracks]]),video,document,console,Set};
+ await vm.runInNewContext(fn+"; attachSubtitles(video,'demo',1)",sandbox);
+ assert.equal(nodes.length,0);assert.equal(select.disabled,false);
+ select.value='0';select.change();assert.equal(nodes.length,1);assert.equal(nodes[0].track.mode,'showing');
+ select.value='1';select.change();assert.equal(nodes.length,1);assert.equal(nodes[0].srclang,'en');
+ select.value='off';select.change();assert.equal(nodes.length,0);
+});

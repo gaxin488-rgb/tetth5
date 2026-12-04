@@ -184,7 +184,11 @@ async function listSubtitles(env, slug, url) {
     FROM subtitles s JOIN movies m ON m.id=s.movie_id
     WHERE m.slug=? AND m.status='published'${episodeFilter}
     ORDER BY s.episode_id IS NOT NULL, s.language_code, s.id`).bind(...params).all();
-  const subtitles = (result.results || []).map(row => ({
+  const rows = result.results || [];
+  const present = env.VIDEO_BUCKET ? (await Promise.all(rows.map(async row =>
+    row.r2_key && await env.VIDEO_BUCKET.head(row.r2_key) ? row : null
+  ))).filter(Boolean) : [];
+  const subtitles = present.map(row => ({
     ...row,
     kind: 'subtitles',
     format: 'vtt',

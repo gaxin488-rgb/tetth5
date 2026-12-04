@@ -153,58 +153,6 @@
     document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'; });
   }
 
-  function parseVtt(text) {
-    const blocks = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/);
-    const toSeconds = value => {
-      const parts = value.split(':').map(Number);
-      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-      if (parts.length === 2) return parts[0] * 60 + parts[1];
-      return NaN;
-    };
-    return blocks.map(block => {
-      const lines = block.split('\n');
-      const timingIndex = lines.findIndex(line => line.includes('-->'));
-      if (timingIndex < 0) return null;
-      const timing = lines[timingIndex].match(/(\d{2}:\d{2}(?::\d{2})?\.\d{3})\s+-->\s+(\d{2}:\d{2}(?::\d{2})?\.\d{3})/);
-      if (!timing) return null;
-      const start = toSeconds(timing[1]);
-      const end = toSeconds(timing[2]);
-      const cueText = lines.slice(timingIndex + 1).join('\n').trim();
-      const dialogueText = cueText
-        .replace(/^\s*<v\b[^>]*>/i, '')
-        .replace(/<\/v>\s*$/i, '')
-        .replace(/^\s*\[[^\]\r\n]{1,80}\]\s*/, '')
-        .trim();
-      return Number.isFinite(start) && Number.isFinite(end) && dialogueText ? { start, end, text: dialogueText } : null;
-    }).filter(Boolean);
-  }
-
-  async function attachSubtitleOverlay(video, source, nativeTrack) {
-    const overlay = document.querySelector('#subtitleOverlay');
-    if (!overlay || !source) return;
-    try {
-      const response = await fetch(source, { cache: 'no-store' });
-      if (!response.ok) throw new Error(`VTT ${response.status}`);
-      const cues = parseVtt(await response.text());
-      const render = () => {
-        const nativeCues = nativeTrack?.cues;
-        if (nativeCues && nativeCues.length) {
-          overlay.textContent = '';
-          overlay.classList.remove('visible');
-          return;
-        }
-        const now = Number(video.currentTime || 0);
-        const active = cues.filter(cue => now >= cue.start && now < cue.end).map(cue => cue.text).join('\n');
-        overlay.textContent = active;
-        overlay.classList.toggle('visible', Boolean(active));
-      };
-      ['loadedmetadata', 'timeupdate', 'seeking', 'seeked'].forEach(eventName => video.addEventListener(eventName, render));
-      render();
-    } catch (error) {
-      console.warn('Không tải được lớp phụ đề dự phòng:', error.message);
-    }
-  }
-
   async function loadMovieDetails(slug) {
     if (movieDetailCache.has(slug)) return movieDetailCache.get(slug);
     const current = movies.find(item => item.slug === slug);
@@ -240,30 +188,57 @@
         const payload = await response.json();
         subtitleCache.set(cacheKey, Array.isArray(payload.subtitles) ? payload.subtitles : []);
       }
-      const tracks = subtitleCache.get(cacheKey) || [];
-      const status = document.querySelector('#subtitleStatus');
-      if (!tracks.length || !video.isConnected) return;
-      const hasDefault = tracks.some(track => Boolean(track.is_default));
-      let firstSource = '';
-      let firstNativeTrack = null;
+      if (!video.isConnected) return;
+      const panel = video.closest('.watch-page');
+      const select = panel.querySelector('#subtitleSelect');
+      const status = panel.querySelector('#subtitleStatus');
+      const unique = new Set();
+      const tracks = (subtitleCache.get(cacheKey) || []).filter(track => {
+        if (!track.url?.startsWith('/media/subtitles/') || unique.has(track.url)) return false;
+        unique.add(track.url);
+        return true;
+      });
+      if (!tracks.length) {
+        status.textContent = 'Chưa có phụ đề rời cho video này.';
+        return;
+      }
       tracks.forEach((track, index) => {
+        const option = document.createElement('option');
+        option.value = String(index);
+        option.textContent = track.label || track.language_code || 'Phụ đề';
+        select.appendChild(option);
+      });
+      let active = null;
+      select.disabled = false;
+      select.addEventListener('change', () => {
+        if (active) {
+          if (active.track) active.track.mode = 'disabled';
+          active.remove();
+          active = null;
+        }
+        const track = select.value === 'off' ? null : tracks[Number(select.value)];
+        status.textContent = track ? 'Đang tải phụ đề…' : 'Phụ đề rời đang tắt.';
+        if (!track) return;
         const element = document.createElement('track');
-        element.kind = track.kind || 'subtitles';
-        const source = track.url || `/media/${String(track.r2_key || '').split('/').map(encodeURIComponent).join('/')}`;
-        const version = encodeURIComponent(`${track.id || 'track'}-${track.language_code || 'und'}-${track.r2_key || ''}`);
-        element.src = `${source}${source.includes('?') ? '&' : '?'}v=${version}`;
+        active = element;
+        element.kind = 'subtitles';
+        element.src = track.url;
         element.srclang = track.language_code || 'und';
         element.label = track.label || track.language_code || 'Phụ đề';
-        element.default = Boolean(track.is_default) || (!hasDefault && index === 0);
+        element.addEventListener('load', () => {
+          if (active === element) status.textContent = 'Đã tải phụ đề rời.';
+        });
+        element.addEventListener('error', () => {
+          if (active !== element) return;
+          element.remove();
+          active = null;
+          select.value = 'off';
+          status.textContent = 'Không tải được phụ đề rời.';
+        });
         video.appendChild(element);
         if (element.track) element.track.mode = 'showing';
-        if (!firstSource) { firstSource = element.src; firstNativeTrack = element.track; }
       });
-      attachSubtitleOverlay(video, firstSource, firstNativeTrack);
-      if (status) {
-        status.hidden = false;
-        status.textContent = `Có ${tracks.length} bản phụ đề rời · chỉ hiển thị lời thoại tiếng Việt`;
-      }
+      status.textContent = 'Phụ đề rời đang tắt.';
     } catch (error) {
       console.warn('Không tải được phụ đề:', error.message);
     }
@@ -292,16 +267,31 @@
     const episodePicker = episodes.length > 1
       ? `<div class='episode-picker'><label for='episodeSelect'>Chọn tập</label><select id='episodeSelect'>${episodes.map(episode => `<option value='${Number(episode.episode_number)}' ${Number(episode.episode_number) === episodeNumber ? 'selected' : ''}>${esc(episode.title || `Tập ${String(episode.episode_number).padStart(2, '0')}`)}</option>`).join('')}</select></div>`
       : episodes.length === 1 ? `<span class='episode-count'>${esc(episodeLabel)}</span>` : '';
-    const driveNote = driveTest ? '<p role="status">Đang thử MP4 từ Google Drive. <a href="/#watch/yosuga-no-sora/1">Quay về nguồn thường</a> · <a href="/_drive-test">Mở lại quyền xem thử</a></p>' : '';
-    app.innerHTML = `<section class='watch-page'>${driveNote}<div class='player-shell'><div class='player-wrap'>${source ? `<video id='videoPlayer' controls playsinline preload='metadata' poster='${esc(m.backdrop_url)}'><source src='${esc(source)}' type='video/mp4'>Trình duyệt không hỗ trợ video HTML5.</video><div class='subtitle-overlay' id='subtitleOverlay' aria-live='polite'></div>` : `<div class='player-empty'><div><h2>Chưa có video cho ${esc(episodeLabel || 'phim này')}</h2><p>Hãy upload bản MP4 lên R2 và cập nhật <strong>video_key</strong> của tập trong D1.</p><code>${esc(sourceKey || `episodes/${m.slug}/episode-${String(episodeNumber || 1).padStart(2, '0')}.mp4`)}</code></div></div>`}</div>
-      <div class='watch-info'><div><span class='eyebrow'>Đang xem</span><h1>${esc(m.title)}${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</h1><div class='meta'><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div><div class='watch-actions'><a class='button secondary' href='#movie/${encodeURIComponent(m.slug)}'>ⓘ Chi tiết</a><button class='button secondary' id='watchFavorite'>${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></div>
-      ${episodePicker ? `<div class='episode-toolbar'>${episodePicker}</div>` : ''}
-      ${source ? `<div class='subtitle-tools'><p class='subtitle-status' id='subtitleStatus' hidden></p></div>` : ''}
-      ${source ? `<div class='progress-card'><div class='section-head'><div><strong>Tiến độ xem ${episodeLabel ? `· ${esc(episodeLabel)}` : ''}</strong><p id='progressText'>Đang đồng bộ trên thiết bị này</p></div></div><div class='progress-track'><div class='progress-value' id='progressValue'></div></div></div>` : ''}</div></section>`;
+    const previewLink = slug === 'yosuga-no-sora' && episodeNumber === 1 && !driveTest && !IS_FILE_PREVIEW
+      ? `<a class="button secondary" href="/_drive-test">Mở bản Drive tập 01</a>` : '';
+    const playerMessage = `<strong>Chưa có nguồn phát khả dụng.</strong><span>Hãy thử tập khác hoặc quay về danh sách phim.</span>${previewLink}`;
+    const episodeLinks = episodes.length > 1 ? `<nav class="watch-episodes" aria-label="Danh sách tập">${episodes.map(ep => {
+      const n = Number(ep.episode_number);
+      return `<a class="watch-episode" ${n === episodeNumber ? 'aria-current="page"' : ''} href="#watch/${encodeURIComponent(slug)}/${n}" aria-label="Tập ${n}">${String(n).padStart(2, '0')}</a>`;
+    }).join('')}</nav>` : '';
+    app.innerHTML = `<section class="watch-page watch-refresh">
+      <header class="watch-heading"><a class="watch-back" href="#movie/${encodeURIComponent(m.slug)}">← Chi tiết phim</a>
+      <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
+      <button class="button secondary" id="watchFavorite">${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></header>
+      <div class="watch-layout"><div class="player-shell"><div class="player-wrap">${source ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      ${source ? `<div class="progress-card"><div class="section-head"><div><strong>Tiến độ xem</strong><p id="progressText">Đang tải video</p></div></div><div class="progress-track"><div class="progress-value" id="progressValue"></div></div></div>` : ''}</div>
+      <aside class="watch-sidebar"><div class="watch-panel"><h2>Nguồn phát</h2><p class="watch-source">${driveTest ? 'Google Drive · bản thử' : source ? 'Nguồn mặc định' : 'Chưa thiết lập'}</p></div>
+      ${episodes.length ? `<div class="watch-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</div>` : ''}
+      ${source ? `<div class="watch-panel"><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</aside></div></section>`;
     document.querySelector('#watchFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'; });
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
     const video = document.querySelector('#videoPlayer');
     if (video) {
+      const unavailable = document.querySelector('#videoUnavailable');
+      const reportVideoError = () => { if (unavailable) unavailable.hidden = false; };
+      video.addEventListener('error', reportVideoError);
+      video.querySelector('source')?.addEventListener('error', reportVideoError);
+      video.addEventListener('loadedmetadata', () => { if (unavailable) unavailable.hidden = true; });
       const progressValue = document.querySelector('#progressValue');
       const progressText = document.querySelector('#progressText');
       video.addEventListener('loadedmetadata', () => { if (progress > 10 && progress < video.duration - 20) video.currentTime = progress; });
