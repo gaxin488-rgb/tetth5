@@ -97,11 +97,6 @@
     </article>`;
   }
 
-  function shelf(title, eyebrow, list, link) {
-    if (!list.length) return '';
-    return `<section class="cinema-shelf" aria-label="${esc(title)}"><header class="cinema-section-head"><div><span class="cinema-kicker">${esc(eyebrow)}</span><h2>${esc(title)}</h2></div><div class="shelf-actions"><button type="button" data-scroll="-1" aria-label="Cuộn ${esc(title)} sang trái">‹</button><button type="button" data-scroll="1" aria-label="Cuộn ${esc(title)} sang phải">›</button><a class="text-link" href="${link}">Xem tất cả <span aria-hidden="true">›</span></a></div></header><div class="cinema-shelf-track">${list.map(card).join('')}</div></section>`;
-  }
-
   function recentWatches() {
     const saved = store.get('cinezero_progress', {});
     if (!saved || typeof saved !== 'object') return [];
@@ -116,8 +111,6 @@
 
   function home() {
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
-    const ordered = [featured, ...movies.filter(movie => movie.slug !== featured.slug)];
-    const series = movies.filter(m => m.type === 'series');
     const recent = recentWatches();
     app.innerHTML = `<div class="cinema-home cinema-container">
       <section class="cinema-feature" aria-labelledby="cinemaFeatured">
@@ -132,14 +125,8 @@
         <div class="cinema-feature-index" aria-hidden="true"><b>01</b><span></span><small>TIÊU ĐIỂM</small></div>
       </section>
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
-      ${shelf('Trong thư viện','KHÁM PHÁ',ordered,'#browse/all')}
-      ${shelf('Phim bộ','XEM THEO TẬP',series,'#browse/series')}
     </div>`;
     bindCards();
-    app.querySelectorAll('[data-scroll]').forEach(button => button.addEventListener('click', () => {
-      const track = button.closest('.cinema-shelf').querySelector('.cinema-shelf-track');
-      track.scrollBy({left: Math.round(track.clientWidth * .74) * Number(button.dataset.scroll), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
-    }));
   }
 
   function browse(type = 'all') {
