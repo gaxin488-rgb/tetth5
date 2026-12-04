@@ -122,8 +122,9 @@
           <p>${esc(featured.description)}</p>
           <div class="hero-actions"><a class="button primary" href="${watchHref(featured)}"><span class="cinema-play" aria-hidden="true"></span> Xem phim</a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
         </div>
-        ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="Ảnh bìa ${esc(featured.title)}" decoding="async"></a>` : ''}
+        ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
       </section>
+      ${featured.poster_url ? `<div class="cinema-poster-below">${card(featured)}</div>` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
     </div>`;
     bindCards();
