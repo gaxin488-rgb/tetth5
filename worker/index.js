@@ -25,7 +25,12 @@ export default {
 
 // This pilot never accepts a caller-provided Drive ID. Published catalog
 // video URLs must still point at the exact source already shared by the site.
-const NATIVE_DRIVE_PILOT = Object.freeze({
+const NATIVE_DRIVE_FILES = Object.freeze({
+  "ipx-328": "1InLqM46M4CRVXYKmZ4auL6XIio07vMAQ",
+  "ipx-540": "1dmRZlpVhcZ7gBuCMPvctMCFkA-h6vr_6",
+  "ipx-954": "19RFRK2q-REA9lXYXBfcfFFwh0bwt9L6d",
+  "meyd-664": "1jHJijcr9X_nM9lM2eINHttEi_9XoG0YY",
+  "ipx-633": "1o-ARExTwZQawUVgZxNJs6jt8GUXC-zzs",
   "ipzz-037": "1ohpv8X2j1NMwY40-i_zhCwANsI5qFD3W",
 });
 async function nativeDriveMedia(request, env, url) {
@@ -33,8 +38,8 @@ async function nativeDriveMedia(request, env, url) {
   if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
   const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
   const slug=match?.[1];
-  if (!slug || !Object.hasOwn(NATIVE_DRIVE_PILOT,slug)) return json({error:"not_found"},404);
-  const id=NATIVE_DRIVE_PILOT[slug];
+  if (!slug || !Object.hasOwn(NATIVE_DRIVE_FILES,slug)) return json({error:"not_found"},404);
+  const id=NATIVE_DRIVE_FILES[slug];
   const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
   if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
   // Browsers use open-ended ranges. Bound each response so intermediaries
@@ -48,7 +53,10 @@ async function nativeDriveMedia(request, env, url) {
       request = new Request(request, {headers});
     }
   }
-  return driveTest.stream(request,env,id);
+  // New catalog sources must continue to be public at the Drive origin.
+  // Never relay a private file through the configured service account.
+  const upstream = slug === "ipzz-037" ? env : { DRIVE_PUBLIC_API_KEY: env.DRIVE_PUBLIC_API_KEY };
+  return driveTest.stream(request,upstream,id);
 }
 
 async function handleApi(request, env, ctx, url) {
