@@ -39,9 +39,9 @@ function boundVideoRange(request) {
   const open = request.method === "GET" && /^bytes=(\d+)-$/.exec(request.headers.get("Range") || "");
   if (open) {
     const start = Number(open[1]);
-    if (Number.isSafeInteger(start) && start <= Number.MAX_SAFE_INTEGER - 4194303) {
+    if (Number.isSafeInteger(start) && start <= Number.MAX_SAFE_INTEGER - 2097151) {
       const headers = new Headers(request.headers);
-      headers.set("Range", `bytes=${start}-${start + 4194303}`);
+      headers.set("Range", `bytes=${start}-${start + 2097151}`);
       request = new Request(request, {headers});
     }
   }

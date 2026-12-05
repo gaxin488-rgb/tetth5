@@ -329,13 +329,13 @@
       }).join('')}</ul></aside>`;
   }
 
-  function nativeMoviePlayer(source, backdrop, track, fallbackUrl, fallbackLabel, useDriveProxy) {
-    return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero" data-captions="${Boolean(track)}"${useDriveProxy ? ` data-drive-backup="${esc(fallbackUrl)}"` : ''}>
+  function nativeMoviePlayer(source, backdrop, track) {
+    return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero" data-captions="${Boolean(track)}">
       <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" src="${esc(source)}">${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
       <div class="native-caption" hidden></div></div>
       <div class="native-controls"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua">
       <div class="native-controls-row"><button type="button" data-player="play" aria-label="Phát">▶</button><output class="native-clock">0:00 / 0:00</output><select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select><button type="button" data-player="full" aria-label="Toàn màn hình">⛶</button></div></div>
-      <div class="native-error" role="status" hidden><p>Không tải được nguồn Drive trong trình phát riêng.</p><a href="${esc(fallbackUrl)}">${esc(fallbackLabel)}</a></div>
+      <div class="native-error" role="status" hidden><p>Chưa tải được video. Bấm Phát để thử lại.</p></div>
     </div>`;
   }
 
@@ -352,33 +352,23 @@
     const episodeLabel = selectedEpisode ? `Tập ${String(episodeNumber).padStart(2, '0')}` : '';
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
-    const playerQuery = new URLSearchParams(location.search);
-    const fallbackWatch = playerQuery.get('playbackFallback');
-    const playerOverride = fallbackWatch && fallbackWatch !== location.hash ? null : playerQuery.get('player');
     const directSeries = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1;
-    const driveTest = directSeries && (DRIVE_PREVIEW_ENABLED || playerOverride !== 'legacy');
+    const driveTest = directSeries;
     const drive = drivePreview(sourceUrl);
     const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && drive &&
-      standaloneDriveTitles.has(slug) && playerOverride !== 'drive';
+      standaloneDriveTitles.has(slug);
     const source = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
-      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl);
+      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : drive ? '' : sourceUrl);
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
-    const googleDrive = drivePreview(source);
-    const nativeVideo = source && !googleDrive;
-    const useStandalone = (useDriveProxy || driveTest && playerOverride !== 'legacy') &&
-      typeof window.CineZeroNative?.connect === 'function';
-    const fallback = new URL(location.href);
-    fallback.searchParams.delete('playbackFallback');
-    fallback.searchParams.set('player', useDriveProxy ? 'drive' : 'legacy');
-    // The episode-one fallback uses the same existing rendition with browser
-    // controls; cineDrive is consumed into session state before routing.
-    if (driveTest) fallback.searchParams.set('cineDrive', '1');
-    const fallbackUrl = fallback.pathname + fallback.search + fallback.hash;
-    const fallbackLabel = useDriveProxy ? 'Quay lại trình phát Google Drive' : 'Mở bằng trình phát của trình duyệt';
-    const driveBackedUp = playerOverride === 'drive' && fallbackWatch === location.hash;
-    const recoveredMessage = driveBackedUp && googleDrive ? `<p class="native-alternative" role="status">Trình phát riêng không tải được. Đã chuyển sang Google Drive.</p>` : '';
-    const driveAlternative = useStandalone && useDriveProxy
-      ? `<p class="native-alternative"><a href="${esc(fallbackUrl)}">Mở bằng Google Drive</a></p>` : '';
+    const nativeVideo = Boolean(source);
+    const useStandalone = nativeVideo && typeof window.CineZeroNative?.connect === 'function';
+    // Old links may carry a legacy Drive player override; there is no iframe mode.
+    const cleanWatch = new URL(location.href);
+    let cleanNeeded = false;
+    for (const flag of ['player','playbackFallback']) {
+      if (cleanWatch.searchParams.has(flag)) {cleanWatch.searchParams.delete(flag);cleanNeeded=true;}
+    }
+    if (cleanNeeded) history.replaceState(history.state,'',cleanWatch.pathname + cleanWatch.search + cleanWatch.hash);
 
     const progressMap = store.get('cinezero_progress', {});
     const progress = progressMap[watchKey] ?? (driveTest ? 0 : progressMap[slug]) ?? 0;
@@ -398,7 +388,7 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, existingViCaptions[slug], fallbackUrl, fallbackLabel, useDriveProxy) : googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>${driveAlternative}${recoveredMessage}
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, existingViCaptions[slug]) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;

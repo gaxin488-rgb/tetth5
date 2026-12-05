@@ -35,33 +35,33 @@
     trackEl?.addEventListener('load',redraw);
     trackEl?.addEventListener('error',()=>{if(cc){cc.setAttribute('aria-pressed','false');cc.disabled=true;}root.dataset.captions='false';redraw()});
     let pending=false, timer=0, generation=0;
+    const initialSource=video.getAttribute('src');
     const notice=(text)=>{(err.querySelector('p')||err).textContent=text;err.hidden=false;};
     const clear=()=>{clearTimeout(timer);pending=false;};
-    const failure=(turn)=>{
-      if(turn!==generation || !root.isConnected || !pending)return;
-      clear();
-      const backup=root.dataset.driveBackup;
-      if (backup) {
-        const next=new URL(backup,location.href);
-        if(next.origin===location.origin && next.searchParams.get('player')==='drive' && next.hash===location.hash) {
-          next.searchParams.set('playbackFallback',location.hash);
-          notice('Đang mở bằng Google Drive…');
-          location.replace(next.href);
-          return;
-        }
+    const tryStart=(retry=false)=>{
+      const turn=++generation;
+      pending=true;
+      clearTimeout(timer);
+      if (video.readyState<2 || retry) notice(retry ? 'Đang thử tải lại video…' : 'Đang tải video…');
+      if (retry || video.error) {
+        if (!video.hasAttribute('src') && initialSource) video.setAttribute('src',initialSource);
+        video.load();
       }
-      notice('Không thể phát video. Hãy thử lại.');
+      const fail=()=>{
+        if(turn!==generation || !root.isConnected || !pending)return;
+        clear();
+        if(!retry) {tryStart(true);return;}
+        generation++;
+        video.pause();
+        update();
+        notice('Nguồn video chưa phản hồi. Bấm Phát để thử lại.');
+      };
+      timer=setTimeout(fail,11000);
+      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;}).catch(fail);
     };
     const toggle=()=>{
       if (!video.paused || pending) {generation++;clear();video.pause();err.hidden=true;return;}
-      const turn=++generation;
-      pending=true;
-      if (root.dataset.driveBackup && video.readyState<2)
-        notice('Đang tải video từ Drive…');
-      if(video.error)video.load();
-      clearTimeout(timer);
-      if(root.dataset.driveBackup) timer=setTimeout(()=>failure(turn),15000);
-      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;}).catch(()=>failure(turn));
+      tryStart();
     };
     const jump=delta=>{
       if (Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));
@@ -84,7 +84,7 @@
     for(const e of ['loadedmetadata','durationchange','play','pause','timeupdate','seeking','seeked','volumechange']){
       video.addEventListener(e,()=>{update();if(e==='timeupdate'||e==='seeked')redraw();});
     }
-    video.addEventListener('error',()=>{if(pending)failure(generation);else err.hidden=false;});
+    video.addEventListener('error',()=>{if(!pending){update();notice('Chưa tải được video. Bấm Phát để thử lại.');}});
     root.addEventListener('keydown',event=>{
       if(event.target.closest('button,input,select,a'))return;
       if(event.key===' ' || event.key.toLowerCase()==='k'){event.preventDefault();toggle();}

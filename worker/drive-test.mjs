@@ -79,7 +79,17 @@ export function makeWorker(fetcher=fetch) {
       const headers=apiKey ? {"x-goog-api-key":apiKey} : {authorization:"Bearer "+await accessToken(env)};
       if(head) headers.range="bytes=0-0";
       else if(requested) headers.range=requested;
-      const result=await fetchMedia(fetcher,DRIVE+fileId+"?alt=media",headers);
+      const url=DRIVE+fileId+"?alt=media";
+      let result;
+      for (let attempt=0; attempt<2; attempt++) {
+        try {result=await fetchMedia(fetcher,url,headers);}
+        catch (error) {
+          if (attempt || !headers.range || ["redirect_invalid","redirect_host"].includes(error?.message)) throw error;
+          continue;
+        }
+        if (attempt || !headers.range || ![500,502,503,504].includes(result.status) || result.headers.has("retry-after")) break;
+        await result.body?.cancel().catch(()=>{});
+      }
       const range=result.headers.get("content-range");
       if(result.status===416) {
         await result.body?.cancel().catch(()=>{});
