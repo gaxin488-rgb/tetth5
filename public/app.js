@@ -372,6 +372,9 @@
     if (driveTest) fallback.searchParams.set('cineDrive', '1');
     const fallbackUrl = fallback.pathname + fallback.search + fallback.hash;
     const fallbackLabel = useDriveProxy ? 'Quay lại trình phát Google Drive' : 'Mở bằng trình phát của trình duyệt';
+    const driveAlternative = useStandalone && useDriveProxy && !existingViCaptions[slug]
+      ? `<p class="native-alternative"><a href="${esc(fallbackUrl)}">Mở bằng Google Drive</a></p>` : '';
+
     const progressMap = store.get('cinezero_progress', {});
     const progress = progressMap[watchKey] ?? (driveTest ? 0 : progressMap[slug]) ?? 0;
     const episodePicker = episodes.length > 1
@@ -390,7 +393,7 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, existingViCaptions[slug], fallbackUrl, fallbackLabel) : googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, existingViCaptions[slug], fallbackUrl, fallbackLabel) : googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>${driveAlternative}
       </div>
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;

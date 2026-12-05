@@ -19,3 +19,5 @@
 
 .watch-refresh .player-wrap.with-native-player{aspect-ratio:auto}
 .native-error a{text-decoration:underline;color:#ffdbab}
+.native-alternative{margin:7px 3px 0;text-align:right;font-size:.8rem}
+.native-alternative a{color:#ebcf9c;text-decoration:underline;text-underline-offset:.15em}
