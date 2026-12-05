@@ -37,6 +37,17 @@ async function nativeDriveMedia(request, env, url) {
   const id=NATIVE_DRIVE_PILOT[slug];
   const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
   if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
+  // Browsers use open-ended ranges. Bound each response so intermediaries
+  // don't have to relay a single multi-gigabyte response before playback.
+  const open = request.method === "GET" && /^bytes=(\d+)-$/.exec(request.headers.get("Range") || "");
+  if (open) {
+    const start = Number(open[1]);
+    if (Number.isSafeInteger(start) && start <= Number.MAX_SAFE_INTEGER - 4194303) {
+      const headers = new Headers(request.headers);
+      headers.set("Range", `bytes=${start}-${start + 4194303}`);
+      request = new Request(request, {headers});
+    }
+  }
   return driveTest.stream(request,env,id);
 }
 
