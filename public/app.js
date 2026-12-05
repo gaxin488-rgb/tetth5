@@ -145,27 +145,47 @@
     bindCards();
   }
 
+  function catalogActors(movie) {
+    const known = ['akari tsumugi', 'tsumugi akari'];
+    const explicit = Array.isArray(movie.actors) ? movie.actors :
+      String(movie.actors || '').split('||');
+    const tagged = movie.tags.map(t => /^diễn viên\s*:\s*(.+)$/iu.exec(t)?.[1]).filter(Boolean);
+    const legacy = [movie.original_title, ...movie.tags].some(t => known.includes(searchKey(t)));
+    return [...new Map([...explicit, ...tagged, ...(legacy ? ['Tsumugi Akari'] : [])].map(t => {
+      const name = String(t || '').trim().replace(/\s+/g, ' ');
+      return known.includes(searchKey(name)) ? 'Tsumugi Akari' : name;
+    }).filter(Boolean).map(name => [searchKey(name), name])).values()];
+  }
+
   function browse(type = 'all') {
     const filters = {all:'Thư viện phim', movie:'Phim lẻ', series:'Phim bộ'};
     if (!Object.hasOwn(filters, type)) type = 'all';
     const scope = type === 'all' ? movies : movies.filter(m => m.type === type);
+    const byMovie = type === 'movie' ? new Map(scope.map(m => [m, catalogActors(m).map(searchKey)])) : new Map();
+    const actors = type === 'movie' ? [...new Map(scope.flatMap(catalogActors).map(name => [searchKey(name),name])).entries()]
+      .sort((a,b) => a[1].localeCompare(b[1],'vi')) : [];
+    let activeActor = '';
+    const actorMenu = actors.length ? `<nav class="cinema-actor-menu" aria-label="Lọc theo diễn viên"><button type="button" data-actor="" aria-pressed="true">Tất cả diễn viên</button>${actors.map(([id,name])=>`<button type="button" data-actor="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</nav>` : '';
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
-    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${filters[type]}</h1><section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
+    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${filters[type]}</h1>${actorMenu}<section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
       </section><div class="cinema-results-head"><p id="catalogCount" role="status"></p><button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button></div><div id="catalogResults"></div></div>`;
     const find=app.querySelector('#catalogFind'), genre=app.querySelector('#catalogGenre'), sort=app.querySelector('#catalogSort');
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
+    const actorButtons = [...app.querySelectorAll('[data-actor]')];
     const repaint=()=>{
-      let list=scope.filter(m=>(!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
+      actorButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
+      let list=scope.filter(m=>(!activeActor || byMovie.get(m)?.includes(activeActor)) && (!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
       if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
       count.textContent=`${list.length} kết quả`;
-      reset.hidden=!(find.value || genre.value || sort.value!=='library');
+      reset.hidden=!(activeActor || find.value || genre.value || sort.value!=='library');
       results.innerHTML=list.length ? `<div class="movie-grid cinema-grid">${list.map(card).join('')}</div>` : '<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử nhập tên khác hoặc bỏ bớt bộ lọc.</p></div>';
       bindCards();
     };
     find.addEventListener('input', repaint); genre.addEventListener('change',repaint); sort.addEventListener('change',repaint);
-    reset.addEventListener('click',()=>{find.value='';genre.value='';sort.value='library';repaint();find.focus()});
+    actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor=b.dataset.actor;repaint()}));
+    reset.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';repaint();find.focus()});
     repaint();
   }
 
