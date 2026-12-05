@@ -169,7 +169,7 @@
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
     app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${filters[type]}</h1>${actorMenu}<section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
-      </section><div class="cinema-results-head"><p id="catalogCount" role="status"></p><button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button></div><div id="catalogResults"></div></div>`;
+      </section><div class="cinema-results-head"><p id="catalogCount" role="status"></p>${type === 'movie' ? '' : '<button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button>'}</div><div id="catalogResults"></div></div>`;
     const find=app.querySelector('#catalogFind'), genre=app.querySelector('#catalogGenre'), sort=app.querySelector('#catalogSort');
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
     const actorButtons = [...app.querySelectorAll('[data-actor]')];
@@ -179,13 +179,13 @@
       if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
       count.textContent=`${list.length} kết quả`;
-      reset.hidden=!(activeActor || find.value || genre.value || sort.value!=='library');
+      if (reset) reset.hidden=!(activeActor || find.value || genre.value || sort.value!=='library');
       results.innerHTML=list.length ? `<div class="movie-grid cinema-grid">${list.map(card).join('')}</div>` : '<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử nhập tên khác hoặc bỏ bớt bộ lọc.</p></div>';
       bindCards();
     };
     find.addEventListener('input', repaint); genre.addEventListener('change',repaint); sort.addEventListener('change',repaint);
     actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor=b.dataset.actor;repaint()}));
-    reset.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';repaint();find.focus()});
+    reset?.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';repaint();find.focus()});
     repaint();
   }
 
