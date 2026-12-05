@@ -1,0 +1,8 @@
+-- Prepares the Drive-backed IPZZ-037 listing; publishing is a separate admin action.
+INSERT OR IGNORE INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,tags,poster_url,backdrop_url,video_key,video_url,featured) VALUES ('ipzz-037', 'IPZZ-037', 'Tsumugi Akari', 'movie', 'Phim xoay quanh một nữ giáo viên xinh đẹp, sở hữu đôi chân thon dài cuốn hút (do Akari Tsumugi đóng). Cô trở thành mục tiêu bám đuôi của một kẻ biến thái cuồng quần tất. Hắn âm mưu theo dõi, đe dọa phát tán hình ảnh riêng tư để khống chế và thực hiện các hành vi xâm hại cô.', NULL, 120, 'draft', 'UNC', 'R18', 'Nhật Bản', 'IPZZ-037||Tsumugi Akari', 'https://lh3.googleusercontent.com/d/1GDYxTlA9761kddCc_OdMHT0A6-7KyVQa', 'https://lh3.googleusercontent.com/d/1Hf9ow2i_7D3_pCaTxRQDg3RdOfU_Qn5F', NULL, 'https://drive.google.com/file/d/1ohpv8X2j1NMwY40-i_zhCwANsI5qFD3W/preview', 0);
+INSERT OR IGNORE INTO genres(name,slug) VALUES ('AV/R18', 'av-r18');
+INSERT OR IGNORE INTO movie_genres(movie_id,genre_id) SELECT m.id,g.id FROM movies m JOIN genres g ON g.name='AV/R18' WHERE m.slug='ipzz-037' AND m.status='draft';
+INSERT OR IGNORE INTO genres(name,slug) VALUES ('Nữ giáo viên', 'nu-giao-vien');
+INSERT OR IGNORE INTO movie_genres(movie_id,genre_id) SELECT m.id,g.id FROM movies m JOIN genres g ON g.name='Nữ giáo viên' WHERE m.slug='ipzz-037' AND m.status='draft';
+INSERT OR IGNORE INTO genres(name,slug) VALUES ('Quần tất', 'quan-tat');
+INSERT OR IGNORE INTO movie_genres(movie_id,genre_id) SELECT m.id,g.id FROM movies m JOIN genres g ON g.name='Quần tất' WHERE m.slug='ipzz-037' AND m.status='draft';

@@ -23,7 +23,21 @@
   const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
   const slugify = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
   const allGenres = () => [...new Set(movies.flatMap(m => Array.isArray(m.genres) ? m.genres : String(m.genres || '').split('||')))].filter(Boolean);
-  const meta = m => `${m.release_year || '—'} · ${m.type === 'series' ? `${m.episode_count || '?'} tập` : `${m.duration_minutes || '?'} phút`}`;
+  const runtime = m => m.type === 'series' ? `${m.episode_count || '?'} tập` : `${m.duration_minutes || '?'} phút`;
+  const meta = m => [m.release_year, runtime(m)].filter(Boolean).join(' · ');
+  const displayStatus = m => m.status !== 'published' ? 'Bản nháp' : m.quality === 'UNC'
+    ? 'Bản không che / Đã tải lên (Uncensored / UNC)' : 'Đã xuất bản';
+  const drivePreview = value => {
+    try {
+      const url = new URL(value);
+      const match = url.pathname.match(/^\/file\/d\/([A-Za-z0-9_-]{10,})\/preview$/);
+      if (url.origin === 'https://drive.google.com' && !url.username && !url.password && match) {
+        const path = `https://drive.google.com/file/d/${match[1]}`;
+        return { embed: `${path}/preview`, open: `${path}/view` };
+      }
+    } catch {}
+    return null;
+  };
   const watchHref = m => !IS_FILE_PREVIEW && m.slug === 'yosuga-no-sora'
     ? '/_drive-test' : `#watch/${encodeURIComponent(m.slug)}${m.type === 'series' ? '/1' : ''}`;
 
@@ -82,14 +96,14 @@
   const filmHref = m => `#movie/${encodeURIComponent(m.slug)}`;
   const typeLabel = m => m.type === 'series' ? 'Phim bộ' : 'Phim lẻ';
   const searchKey = input => String(input || '').toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
-  const lookup = (m, query) => searchKey([m.title, m.original_title, m.country, ...m.genres].join(' ')).includes(searchKey(query));
+  const lookup = (m, query) => searchKey([m.title, m.original_title, m.country, ...m.genres, ...m.tags].join(' ')).includes(searchKey(query));
 
   function card(m) {
     const saved = isFavorite(m.slug);
     return `<article class="movie-card cinema-card">
       <div class="poster-wrap">
         <a href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" fetchpriority="low"></a>
-        <span class="quality">${esc(m.quality || typeLabel(m))}</span>
+        <span class="quality">${esc([m.age_rating === 'R18' ? 'R18' : '', m.quality || typeLabel(m)].filter(Boolean).join(' · '))}</span>
         <button class="favorite-button ${saved ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Lưu ${esc(m.title)}" aria-pressed="${saved}">${saved ? '♥' : '♡'}</button>
       </div>
       <h3><a href="${filmHref(m)}">${esc(m.title)}</a></h3>
@@ -112,6 +126,7 @@
   function home() {
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
     const recent = recentWatches();
+    const posters = [featured, ...movies.filter(m => m.slug !== featured.slug)].filter(m => m.poster_url);
     app.innerHTML = `<div class="cinema-home cinema-container">
       <section class="cinema-feature" aria-labelledby="cinemaFeatured">
         <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
@@ -124,7 +139,7 @@
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
       </section>
-      ${featured.poster_url ? `<div class="cinema-poster-below">${card(featured)}</div>` : ''}
+      ${posters.length ? `<div class="cinema-poster-below">${posters.map(card).join('')}</div>` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
     </div>`;
     bindCards();
@@ -164,7 +179,7 @@
       <div class="meta"><span>${esc(m.release_year)}</span><span class="pill">${esc(m.age_rating)}</span><span class="pill">${esc(m.quality)}</span><span>${esc(meta(m))}</span></div>
       <p class="description">${esc(m.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(m)}">▶ Xem ngay</a><button class="button secondary" id="detailFavorite">${isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'}</button></div></div></div></section>
       <section class="detail-body"><div class="section-head"><div><h2>Thông tin phim</h2><p>Thể loại, thời lượng và thông tin phát hành.</p></div></div><div class="facts">
-      <div class="fact"><span>Thể loại</span>${esc(m.genres.join(', '))}</div>${m.tags?.length ? `<div class="fact"><span>Từ khóa</span>${esc(m.tags.join(', '))}</div>` : ''}<div class="fact"><span>Quốc gia</span>${esc(m.country || 'Đang cập nhật')}</div><div class="fact"><span>Thời lượng</span>${esc(meta(m))}</div><div class="fact"><span>Trạng thái</span>${m.status === 'published' ? 'Đã xuất bản' : 'Bản nháp'}</div></div></section>`;
+      <div class="fact"><span>Thể loại</span>${esc(m.genres.join(', '))}</div>${m.tags?.length ? `<div class="fact"><span>Từ khóa</span>${esc(m.tags.join(', '))}</div>` : ''}<div class="fact"><span>Quốc gia</span>${esc(m.country || 'Đang cập nhật')}</div><div class="fact"><span>Thời lượng</span>${esc(runtime(m))}</div><div class="fact"><span>Trạng thái</span>${esc(displayStatus(m))}</div></div></section>`;
     document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'; });
   }
 
@@ -277,6 +292,8 @@
     const source = driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl);
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
+    const googleDrive = drivePreview(source);
+    const nativeVideo = source && !googleDrive;
     const progressMap = store.get('cinezero_progress', {});
     const progress = progressMap[watchKey] ?? (driveTest ? 0 : progressMap[slug]) ?? 0;
     const episodePicker = episodes.length > 1
@@ -293,11 +310,11 @@
       <header class="watch-heading"><a class="watch-back" href="#movie/${encodeURIComponent(m.slug)}">← Chi tiết phim</a>
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       <button class="button secondary" id="watchFavorite">${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></header>
-      <div class="watch-layout"><div class="player-shell"><div class="player-wrap">${source ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
-      ${source ? `<div class="progress-card"><div class="section-head"><div><strong>Tiến độ xem</strong><p id="progressText">Đang tải video</p></div></div><div class="progress-track"><div class="progress-value" id="progressValue"></div></div></div>` : ''}</div>
-      <aside class="watch-sidebar"><div class="watch-panel"><h2>Nguồn phát</h2><p class="watch-source">${driveTest ? 'Google Drive · bản thử' : source ? 'Nguồn mặc định' : 'Chưa thiết lập'}</p></div>
+      <div class="watch-layout"><div class="player-shell"><div class="player-wrap">${googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      ${nativeVideo ? `<div class="progress-card"><div class="section-head"><div><strong>Tiến độ xem</strong><p id="progressText">Đang tải video</p></div></div><div class="progress-track"><div class="progress-value" id="progressValue"></div></div></div>` : ''}</div>
+      <aside class="watch-sidebar"><div class="watch-panel"><h2>Nguồn phát</h2><p class="watch-source">${googleDrive ? 'Google Drive' : driveTest ? 'Google Drive · bản thử' : source ? 'Nguồn mặc định' : 'Chưa thiết lập'}</p>${googleDrive ? `<a class="button secondary" href="${esc(googleDrive.open)}" target="_blank" rel="noopener noreferrer">Mở trên Drive ↗</a>` : ''}</div>
       ${episodes.length ? `<div class="watch-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</div>` : ''}
-      ${source ? `<div class="watch-panel"><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</aside></div></section>`;
+      ${nativeVideo ? `<div class="watch-panel"><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</aside></div></section>`;
     document.querySelector('#watchFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'; });
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
     const video = document.querySelector('#videoPlayer');
