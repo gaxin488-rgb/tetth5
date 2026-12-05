@@ -14,9 +14,9 @@
     const clock=$('.native-clock'), err=$('.native-error'), rate=$('.native-speed');
     const trackEl=video.querySelector('track');
     const track=trackEl?.track;
-    const captionsOn=()=>cc.getAttribute('aria-pressed')==='true';
+    const captionsOn=()=>cc ? cc.getAttribute('aria-pressed')==='true' : root.dataset.captions==='true';
     if (track) track.mode='hidden';
-    else cc.disabled=true;
+    else if(cc) cc.disabled=true;
     const update=()=>{
       const d=Number.isFinite(video.duration)?video.duration:0;
       progress.disabled=!d; progress.max=String(d||1);progress.value=String(video.currentTime||0);
@@ -24,8 +24,7 @@
       clock.textContent=time(video.currentTime)+' / '+time(d);
       play.setAttribute('aria-label',video.paused?'Phát':'Tạm dừng');
       play.textContent=video.paused?'▶':'❚❚';
-      mute.setAttribute('aria-pressed',String(video.muted));
-      mute.textContent=video.muted?'Tắt tiếng':'Có tiếng';
+      if(mute){mute.setAttribute('aria-pressed',String(video.muted));mute.textContent=video.muted?'Tắt tiếng':'Có tiếng';}
     };
     const redraw=()=>{
       const t=captionsOn()&&track?.activeCues?.length
@@ -34,17 +33,45 @@
     };
     track?.addEventListener('cuechange',redraw);
     trackEl?.addEventListener('load',redraw);
-    trackEl?.addEventListener('error',()=>{cc.setAttribute('aria-pressed','false');cc.disabled=true;redraw()});
-    const toggle=()=>video.paused?video.play().catch(()=>{(err.querySelector('p')||err).textContent='Không thể phát video. Hãy thử lại.';err.hidden=false;}):video.pause();
+    trackEl?.addEventListener('error',()=>{if(cc){cc.setAttribute('aria-pressed','false');cc.disabled=true;}root.dataset.captions='false';redraw()});
+    let pending=false, timer=0, generation=0;
+    const notice=(text)=>{(err.querySelector('p')||err).textContent=text;err.hidden=false;};
+    const clear=()=>{clearTimeout(timer);pending=false;};
+    const failure=(turn)=>{
+      if(turn!==generation || !root.isConnected || !pending)return;
+      clear();
+      const backup=root.dataset.driveBackup;
+      if (backup) {
+        const next=new URL(backup,location.href);
+        if(next.origin===location.origin && next.searchParams.get('player')==='drive' && next.hash===location.hash) {
+          next.searchParams.set('playbackFallback',location.hash);
+          notice('Đang mở bằng Google Drive…');
+          location.replace(next.href);
+          return;
+        }
+      }
+      notice('Không thể phát video. Hãy thử lại.');
+    };
+    const toggle=()=>{
+      if (!video.paused || pending) {generation++;clear();video.pause();err.hidden=true;return;}
+      const turn=++generation;
+      pending=true;
+      if (root.dataset.driveBackup && video.readyState<2)
+        notice('Đang tải video từ Drive…');
+      if(video.error)video.load();
+      clearTimeout(timer);
+      if(root.dataset.driveBackup) timer=setTimeout(()=>failure(turn),15000);
+      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;}).catch(()=>failure(turn));
+    };
     const jump=delta=>{
       if (Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));
     };
     play.addEventListener('click',toggle);
     video.addEventListener('click',toggle);
-    $('[data-player="back"]').addEventListener('click',()=>jump(-10));
-    $('[data-player="ahead"]').addEventListener('click',()=>jump(10));
-    mute.addEventListener('click',()=>{video.muted=!video.muted;update();});
-    cc.addEventListener('click',()=>{cc.setAttribute('aria-pressed',String(!captionsOn()));redraw();});
+    $('[data-player="back"]')?.addEventListener('click',()=>jump(-10));
+    $('[data-player="ahead"]')?.addEventListener('click',()=>jump(10));
+    mute?.addEventListener('click',()=>{video.muted=!video.muted;update();});
+    cc?.addEventListener('click',()=>{cc.setAttribute('aria-pressed',String(!captionsOn()));redraw();});
     rate.addEventListener('change',()=>{video.playbackRate=Number(rate.value)||1;});
     full.addEventListener('click',async()=>{
       try {
@@ -57,7 +84,7 @@
     for(const e of ['loadedmetadata','durationchange','play','pause','timeupdate','seeking','seeked','volumechange']){
       video.addEventListener(e,()=>{update();if(e==='timeupdate'||e==='seeked')redraw();});
     }
-    video.addEventListener('error',()=>{err.hidden=false;});
+    video.addEventListener('error',()=>{if(pending)failure(generation);else err.hidden=false;});
     root.addEventListener('keydown',event=>{
       if(event.target.closest('button,input,select,a'))return;
       if(event.key===' ' || event.key.toLowerCase()==='k'){event.preventDefault();toggle();}
