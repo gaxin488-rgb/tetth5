@@ -77,6 +77,8 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
 .cinema-results-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:51px;color:var(--muted);font-size:.85rem}
 .cinema-reset{padding:6px 9px;border-radius:6px;border:1px solid var(--border);background:#202229;color:#f7dbb2}
 .cinema-grid{grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr));gap:20px 13px}
+/* Keep the watch heading below the non-sticky viewer navigation. */
+.watch-refresh{padding-top:calc(var(--header) + clamp(14px,2vw,22px))}
 .watch-refresh .player-shell,.watch-refresh .watch-panel{background:#191b20;border-color:#ffffff1b}
 .watch-refresh .watch-episode[aria-current="page"]{background:#f5bb61;color:#221707;border-color:#f5bb61}
 .watch-refresh :is(a,button,select):focus-visible{outline-color:#f5bb61}
