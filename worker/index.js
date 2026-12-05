@@ -62,7 +62,25 @@ async function nativeDriveMedia(request, env, url) {
   return driveTest.stream(boundVideoRange(request),upstream,id);
 }
 
+// Verified link-public browser renditions, fixed to published existing episodes.
+const YOSUGA_DRIVE_FILES = Object.freeze({
+  "2": "1Dr8OzO2IY41ZJjDA5WEfL_MW2uZ-wJPZ",
+  "3": "15SG_OYf3YP1QTP8iCsRS-VgB9oUR7iLb",
+  "4": "1sdlFJKc1RUk9cXD589XbXylEEPReK56N",
+  "6": "1GVChCutY5nZ5htQtcQrnhhQUnHnvIgX-"
+});
+async function nativeSeriesMedia(request, env, url) {
+  if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
+  if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
+  const match = /^\/api\/native-series\/yosuga-no-sora\/([2-9]|1[0-2])\.mp4$/.exec(url.pathname);
+  if (!match || !Object.hasOwn(YOSUGA_DRIVE_FILES,match[1])) return json({error:"not_found"},404);
+  const row = await env.DB.prepare("SELECT e.id FROM episodes e INNER JOIN movies m ON m.id=e.movie_id WHERE m.slug='yosuga-no-sora' AND m.status='published' AND m.type='series' AND e.status='published' AND e.season_number=1 AND e.episode_number=? LIMIT 1").bind(Number(match[1])).first();
+  if (!row) return json({error:"not_found"},404);
+  return driveTest.stream(boundVideoRange(request), {DRIVE_PUBLIC_API_KEY:env.DRIVE_PUBLIC_API_KEY}, YOSUGA_DRIVE_FILES[match[1]]);
+}
+
 async function handleApi(request, env, ctx, url) {
+  if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url);
   if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url);
   const method = request.method.toUpperCase();
   if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url);
@@ -184,7 +202,14 @@ async function getMovie(env, slug) {
   const movie = await env.DB.prepare(`SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres FROM movies m WHERE m.slug=? AND m.status='published'`).bind(slug).first();
   if (!movie) return json({ error: 'movie_not_found' }, 404);
   const episodes = await env.DB.prepare(`SELECT id, season_number, episode_number, title, duration_minutes, video_key, video_url FROM episodes WHERE movie_id=? AND status='published' ORDER BY season_number, episode_number`).bind(movie.id).all();
-  return json({ ...movie, character_mapping_url: characterMappingUrl(slug), episodes: episodes.results || [] });
+  const playableEpisodes = (episodes.results || []).map(ep => {
+    const n=Number(ep.episode_number);
+    const drive=slug === 'yosuga-no-sora' && env.NATIVE_DRIVE_ENABLED === "1" && env.DRIVE_PUBLIC_API_KEY &&
+      Number(ep.season_number) === 1 && Object.hasOwn(YOSUGA_DRIVE_FILES,n) ? YOSUGA_DRIVE_FILES[n] : null;
+    if (!drive) return ep;
+    return { ...ep, video_key:null, video_url:`/api/native-series/yosuga-no-sora/${n}.mp4` };
+  });
+  return json({ ...movie, character_mapping_url: characterMappingUrl(slug), episodes: playableEpisodes });
 }
 
 async function getCharacterMapping(env, slug, url) {
@@ -440,3 +465,4 @@ function clampInt(v,min,max,fallback){const n=Number.parseInt(v,10);return Numbe
 function emptyInt(v){const n=Number.parseInt(v,10);return Number.isFinite(n)&&n>0?n:null}
 function slugify(v){return String(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
 async function readJson(request){try{return await request.json()}catch{return {}}}
+
