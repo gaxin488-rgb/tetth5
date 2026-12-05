@@ -150,9 +150,7 @@
     if (!Object.hasOwn(filters, type)) type = 'all';
     const scope = type === 'all' ? movies : movies.filter(m => m.type === type);
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
-    app.innerHTML = `<div class="cinema-container cinema-catalog"><header class="cinema-page-title">
-        <span class="cinema-kicker"><i aria-hidden="true"></i> BỘ SƯU TẬP CINEZERO</span><h1>${filters[type]}</h1><p>Tìm nhanh bộ phim bạn muốn xem.</p>
-      </header><section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
+    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${filters[type]}</h1><section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
       </section><div class="cinema-results-head"><p id="catalogCount" role="status"></p><button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button></div><div id="catalogResults"></div></div>`;
     const find=app.querySelector('#catalogFind'), genre=app.querySelector('#catalogGenre'), sort=app.querySelector('#catalogSort');
