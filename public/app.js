@@ -58,7 +58,20 @@
   // Verified existing catalog sources. The worker separately enforces the
   // published record and exact Drive file ID; never source arbitrary URLs here.
   const standaloneDriveTitles = new Set(['ipzz-037', 'ipx-328', 'ipx-540', 'ipx-633', 'ipx-954', 'meyd-664']);
-  const existingViCaptions = { 'ipzz-037': '/caps/ipzz-037.vi.vtt' };
+  const existingViCaptions = Object.freeze({
+    'ipzz-037': '/caps/ipzz-037.vi.vtt',
+    'ipx-328': '/caps/ipx-328.vi.vtt',
+    'ipx-540': '/caps/ipx-540.vi.vtt',
+    'ipx-633': '/caps/ipx-633.vi.vtt',
+    'ipx-954': '/caps/ipx-954.vi.vtt',
+    'meyd-664': '/caps/meyd-664.vi.vtt'
+  });
+  function vietnameseTrack(slug, episodeNumber) {
+    if (slug === 'yosuga-no-sora' && Number.isInteger(episodeNumber) && episodeNumber >= 2 && episodeNumber <= 12) {
+      return `/caps/yosuga-no-sora-${String(episodeNumber).padStart(2, '0')}.vi.vtt`;
+    }
+    return Object.hasOwn(existingViCaptions, slug) ? existingViCaptions[slug] : '';
+  }
   const watchHref = m => !IS_FILE_PREVIEW && m.slug === 'yosuga-no-sora'
     ? '/_drive-test' : `#watch/${encodeURIComponent(m.slug)}${m.type === 'series' ? '/1' : ''}`;
 
@@ -400,7 +413,7 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, existingViCaptions[slug]) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber)) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
