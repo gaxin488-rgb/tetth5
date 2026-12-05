@@ -136,3 +136,22 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
   .cinema-feature:has(.cinema-feature-poster) .cinema-feature-copy {width:100%;padding-top:106px}
   .cinema-feature-poster {inset:14px 15px auto auto;width:clamp(42px,12vw,55.2px);border-radius:7px}
 }
+
+/* Watch: put the next episode next to the player in reading order. */
+.watch-refresh .watch-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"watch";gap:clamp(14px,2vw,24px)}
+.watch-refresh .watch-layout.has-recommendations{grid-template-columns:minmax(190px,248px) minmax(0,1fr);grid-template-areas:"recommendations watch"}
+.watch-main{grid-area:watch;min-width:0;display:grid;gap:14px}
+.watch-main .player-shell{width:100%;min-width:0;margin:0}
+.watch-main .watch-episodes{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}
+.watch-recommendations{grid-area:recommendations}
+.watch-recommendations ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.watch-recommendation{display:grid;grid-template-columns:37px minmax(0,1fr);gap:10px;align-items:center;padding:6px;border-radius:8px}
+.watch-recommendation:hover,.watch-recommendation:focus-visible{background:#ffffff0d}
+.watch-recommendation-art{display:grid;place-items:center;aspect-ratio:2/3;overflow:hidden;border-radius:5px;background:#262831;color:var(--accent)}
+.watch-recommendation-art img{display:block;width:100%;height:100%;object-fit:cover}
+.watch-recommendation-copy{display:grid;gap:4px;min-width:0}
+.watch-recommendation-copy strong{font-size:.9rem;line-height:1.3;overflow-wrap:anywhere}
+.watch-recommendation-copy small{color:var(--muted);font-size:.76rem}
+@media(max-width:760px){
+  .watch-refresh .watch-layout.has-recommendations{grid-template-columns:minmax(0,1fr);grid-template-areas:"watch" "recommendations"}
+}
