@@ -167,3 +167,7 @@ body:has(#app > .detail-hero) > .site-header{display:none}
 }
 .detail-hero .detail-poster{border-radius:22px}
 .detail-hero .hero-actions .button{border-radius:14px}
+
+/* Let native video set the frame height; do not squeeze it into a second box. */
+.watch-refresh .player-wrap:has(> video){aspect-ratio:auto}
+.watch-refresh .player-wrap > video{height:auto;max-height:none;aspect-ratio:auto 16/9}
