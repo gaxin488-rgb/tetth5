@@ -158,3 +158,12 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
 
 /* The movie detail artwork opens without the viewer navigation bar. */
 body:has(#app > .detail-hero) > .site-header{display:none}
+
+/* Inset the movie artwork so its rounded corners are visible. */
+.detail-hero{
+  margin:clamp(10px,1.5vw,18px) clamp(10px,2.1vw,28px) 0;
+  border-radius:clamp(18px,2.4vw,30px);
+  overflow:hidden;
+}
+.detail-hero .detail-poster{border-radius:22px}
+.detail-hero .hero-actions .button{border-radius:14px}
