@@ -155,3 +155,6 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
 @media(max-width:760px){
   .watch-refresh .watch-layout.has-recommendations{grid-template-columns:minmax(0,1fr);grid-template-areas:"watch" "recommendations"}
 }
+
+/* The movie detail artwork opens without the viewer navigation bar. */
+body:has(#app > .detail-hero) > .site-header{display:none}
