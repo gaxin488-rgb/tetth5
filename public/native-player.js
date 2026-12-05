@@ -20,7 +20,14 @@
     const update=()=>{
       const d=Number.isFinite(video.duration)?video.duration:0;
       progress.disabled=!d; progress.max=String(d||1);progress.value=String(video.currentTime||0);
-      progress.style.setProperty('--played',String(d > 0 ? (video.currentTime/d)*100 : 0)+'%');
+      const played=d>0 ? (video.currentTime/d)*100 : 0;
+      let buffered=played;
+      if(d>0) for(let i=0;i<video.buffered.length;i++){
+        if(video.buffered.start(i)<=video.currentTime+.15 && video.buffered.end(i)>=video.currentTime)
+          buffered=Math.max(played,Math.min(100,video.buffered.end(i)/d*100));
+      }
+      progress.style.setProperty('--played',played+'%');
+      progress.style.setProperty('--buffered',buffered+'%');
       clock.textContent=time(video.currentTime)+' / '+time(d);
       play.setAttribute('aria-label',video.paused?'Phát':'Tạm dừng');
       if(play.querySelector('svg'))play.dataset.paused=String(video.paused);
@@ -59,7 +66,7 @@
         notice('Nguồn video chưa phản hồi. Bấm Phát để thử lại.');
       };
       timer=setTimeout(fail,11000);
-      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;}).catch(fail);
+      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;scheduleHide();}).catch(fail);
     };
     const toggle=()=>{
       if (!video.paused || pending) {generation++;clear();video.pause();err.hidden=true;return;}
@@ -68,8 +75,32 @@
     const jump=delta=>{
       if (Number.isFinite(video.duration))video.currentTime=Math.max(0,Math.min(video.duration,video.currentTime+delta));
     };
-    play.addEventListener('click',toggle);
-    video.addEventListener('click',toggle);
+    const controls=$('.native-controls');
+    let hideTimer=0, mouseOverControls=false;
+    const scheduleHide=()=>{
+      clearTimeout(hideTimer);
+      if(video.paused||video.ended||pending||mouseOverControls||settings?.open||controls?.querySelector(':focus-visible'))return;
+      hideTimer=setTimeout(()=>{
+        if(root.isConnected&&!video.paused&&!video.ended&&!pending&&!mouseOverControls&&!settings?.open&&!controls?.querySelector(':focus-visible'))
+          root.dataset.controls='hidden';
+      },2600);
+    };
+    const reveal=()=>{root.dataset.controls='visible';scheduleHide();};
+    reveal();
+    root.addEventListener('pointermove',event=>{if(event.pointerType!=='touch')reveal();});
+    root.addEventListener('pointerleave',()=>{mouseOverControls=false;scheduleHide();});
+    root.addEventListener('focusin',reveal);
+    root.addEventListener('focusout',()=>queueMicrotask(scheduleHide));
+    controls?.addEventListener('pointerenter',event=>{if(event.pointerType!=='touch'){mouseOverControls=true;reveal();}});
+    controls?.addEventListener('pointerleave',()=>{mouseOverControls=false;scheduleHide();});
+    settings?.addEventListener('toggle',reveal);
+    for(const name of ['playing','pause','ended','waiting','seeking','error']) video.addEventListener(name,reveal);
+    video.addEventListener('progress',update);
+    play.addEventListener('click',()=>{toggle();reveal();});
+    video.addEventListener('click',event=>{
+      if(event.pointerType==='touch' && root.dataset.controls==='hidden' && !video.paused){reveal();return;}
+      toggle();reveal();
+    });
     $('[data-player="back"]')?.addEventListener('click',()=>jump(-10));
     $('[data-player="ahead"]')?.addEventListener('click',()=>jump(10));
     mute?.addEventListener('click',()=>{video.muted=!video.muted;update();});

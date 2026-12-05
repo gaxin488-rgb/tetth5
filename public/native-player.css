@@ -46,3 +46,30 @@
 .native-volume{width:76px;max-width:40%;accent-color:var(--accent);cursor:pointer}
 .native-clock{margin:0;padding:0 6px 0 0;color:#f2f2f2;font-size:.76rem}
 .native-player [hidden]{display:none!important}
+
+/* YouTube-style overlay: playback stays entirely in the CineZero video element. */
+.native-player{--accent:#ff123f;--overlay-clearance:55px;background:#0b0b0b;border:0}
+.native-stage{background:#0b0b0b}
+.native-controls{position:absolute;z-index:3;inset:auto 0 0;padding:11px 9px 5px;background:linear-gradient(transparent,rgba(0,0,0,.60) 33%,rgba(0,0,0,.86));opacity:1;transition:opacity .17s ease;pointer-events:auto}
+.native-player[data-controls="hidden"] .native-controls{opacity:0;pointer-events:none}
+.native-player[data-controls="hidden"] .native-stage{cursor:none}
+.native-player[data-controls="hidden"] .native-controls:has(:focus-visible){opacity:1;pointer-events:auto}
+.native-controls-group{background:transparent;padding:0}
+.native-controls-row{min-height:38px}
+.native-player .native-icon{width:38px;min-width:38px;height:36px;min-height:36px;background:transparent}
+.native-player .native-icon:hover,.native-settings[open]>.native-icon{background:#ffffff20}
+.native-clock{padding-inline:3px 0;font-size:.8rem;font-weight:550}
+.native-seek{height:4px;margin:4px 0 3px;background:linear-gradient(90deg,var(--accent) 0 var(--played,0%),#ffffff78 var(--played,0%) var(--buffered,0%),#ffffff45 var(--buffered,0%) 100%);}
+.native-seek::-webkit-slider-thumb{width:10px;height:10px;opacity:0;transition:opacity .12s}
+.native-seek::-moz-range-thumb{width:10px;height:10px;opacity:0;transition:opacity .12s}
+.native-seek:hover::-webkit-slider-thumb,.native-seek:focus-visible::-webkit-slider-thumb{opacity:1}
+.native-seek:hover::-moz-range-thumb,.native-seek:focus-visible::-moz-range-thumb{opacity:1}
+.native-caption{bottom:calc(var(--overlay-clearance) + clamp(8px,1.5vw,18px));transition:bottom .17s ease}
+.native-player[data-controls="hidden"] .native-caption{bottom:clamp(10px,2vw,22px)}
+.native-error{position:absolute;z-index:2;left:12px;top:12px;max-width:calc(100% - 24px);border-radius:6px;background:#101014e8;pointer-events:none}
+.native-error p{margin:0}
+.native-player:fullscreen{display:block}
+.native-player:fullscreen .native-stage,.native-player:fullscreen .native-stage video{height:100%;width:100%}
+.native-settings-panel{bottom:43px}
+@media(pointer:coarse){.native-seek::-webkit-slider-thumb{opacity:1}.native-seek::-moz-range-thumb{opacity:1}}
+@media(prefers-reduced-motion:reduce){.native-controls,.native-caption{transition:none}}
