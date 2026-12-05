@@ -67,7 +67,10 @@ const YOSUGA_DRIVE_FILES = Object.freeze({
   "2": "1Dr8OzO2IY41ZJjDA5WEfL_MW2uZ-wJPZ",
   "3": "15SG_OYf3YP1QTP8iCsRS-VgB9oUR7iLb",
   "4": "1sdlFJKc1RUk9cXD589XbXylEEPReK56N",
-  "6": "1GVChCutY5nZ5htQtcQrnhhQUnHnvIgX-"
+  "5": "1HCA7gqamjj03r4l9wwnvJ82AQbXDAPFN",
+  "6": "1GVChCutY5nZ5htQtcQrnhhQUnHnvIgX-",
+  "7": "1hzsENau_95oOBqfGBLHildMKrpi8KOP2",
+  "8": "1sT88MWYIz_Jhkox-_7WWCkX6M4N-mLvJ"
 });
 async function nativeSeriesMedia(request, env, url) {
   if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
