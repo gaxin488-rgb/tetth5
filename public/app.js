@@ -307,14 +307,14 @@
       return `<a class="watch-episode" ${n === episodeNumber ? 'aria-current="page"' : ''} href="#watch/${encodeURIComponent(slug)}/${n}" aria-label="Tập ${n}">${String(n).padStart(2, '0')}</a>`;
     }).join('')}</nav>` : '';
     app.innerHTML = `<section class="watch-page watch-refresh">
-      <header class="watch-heading"><a class="watch-back" href="#movie/${encodeURIComponent(m.slug)}">← Chi tiết phim</a>
+      <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       <button class="button secondary" id="watchFavorite">${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></header>
       <div class="watch-layout"><div class="player-shell"><div class="player-wrap">${googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
-      ${nativeVideo ? `<div class="progress-card"><div class="section-head"><div><strong>Tiến độ xem</strong><p id="progressText">Đang tải video</p></div></div><div class="progress-track"><div class="progress-value" id="progressValue"></div></div></div>` : ''}</div>
-      <aside class="watch-sidebar"><div class="watch-panel"><h2>Nguồn phát</h2><p class="watch-source">${googleDrive ? 'Google Drive' : driveTest ? 'Google Drive · bản thử' : source ? 'Nguồn mặc định' : 'Chưa thiết lập'}</p>${googleDrive ? `<a class="button secondary" href="${esc(googleDrive.open)}" target="_blank" rel="noopener noreferrer">Mở trên Drive ↗</a>` : ''}</div>
+      </div>
+      <aside class="watch-sidebar">
       ${episodes.length ? `<div class="watch-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</div>` : ''}
-      ${nativeVideo ? `<div class="watch-panel"><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</aside></div></section>`;
+      ${nativeVideo ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</aside></div></section>`;
     document.querySelector('#watchFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'; });
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
     const video = document.querySelector('#videoPlayer');
@@ -324,14 +324,7 @@
       video.addEventListener('error', reportVideoError);
       video.querySelector('source')?.addEventListener('error', reportVideoError);
       video.addEventListener('loadedmetadata', () => { if (unavailable) unavailable.hidden = true; });
-      const progressValue = document.querySelector('#progressValue');
-      const progressText = document.querySelector('#progressText');
       video.addEventListener('loadedmetadata', () => { if (progress > 10 && progress < video.duration - 20) video.currentTime = progress; });
-      video.addEventListener('timeupdate', () => {
-        if (!video.duration) return;
-        progressValue.style.width = `${Math.min(100, video.currentTime / video.duration * 100)}%`;
-        progressText.textContent = `${Math.floor(video.currentTime / 60)}:${String(Math.floor(video.currentTime % 60)).padStart(2, '0')} / ${Math.floor(video.duration / 60)}:${String(Math.floor(video.duration % 60)).padStart(2, '0')}`;
-      });
       let lastSaved = 0;
       video.addEventListener('timeupdate', () => { if (video.currentTime - lastSaved > 5) { const p = store.get('cinezero_progress', {}); p[watchKey] = Math.floor(video.currentTime); store.set('cinezero_progress', p); lastSaved = video.currentTime; } });
       video.addEventListener('play', () => { if (!IS_FILE_PREVIEW && !driveTest) fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }).catch(() => {}); });
