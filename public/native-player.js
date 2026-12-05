@@ -12,6 +12,14 @@
     const video=$('video'), stage=$('.native-stage'), caption=$('.native-caption'), progress=$('.native-seek');
     const play=$('[data-player="play"]'), mute=$('[data-player="mute"]'), cc=$('[data-player="cc"]'), full=$('[data-player="full"]');
     const clock=$('.native-clock'), err=$('.native-error'), rate=$('.native-speed'), volume=$('.native-volume'), settings=$('.native-settings');
+    const shell=root.closest('.player-shell');
+    const syncFrame=()=>{
+      if(shell && video.videoWidth>0 && video.videoHeight>0)
+        shell.style.setProperty('--video-ratio',String(video.videoWidth/video.videoHeight));
+    };
+    video.addEventListener('loadedmetadata',syncFrame);
+    video.addEventListener('resize',syncFrame);
+    syncFrame();
     const trackEl=video.querySelector('track');
     const track=trackEl?.track;
     const captionsOn=()=>cc ? cc.getAttribute('aria-pressed')==='true' : root.dataset.captions==='true';
