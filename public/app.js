@@ -334,7 +334,19 @@
       <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" src="${esc(source)}">${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
       <div class="native-caption" hidden></div></div>
       <div class="native-controls"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua">
-      <div class="native-controls-row"><button type="button" data-player="play" aria-label="Phát">▶</button><output class="native-clock">0:00 / 0:00</output><select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select><button type="button" data-player="full" aria-label="Toàn màn hình">⛶</button></div></div>
+      <div class="native-controls-row">
+        <div class="native-controls-group">
+          <button class="native-icon" type="button" data-player="play" data-paused="true" aria-label="Phát"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.7v14.6L20 12Z" fill="currentColor"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor"/></svg></button>
+          <output class="native-clock">0:00 / 0:00</output>
+        </div>
+        <div class="native-controls-group native-controls-end">
+          <details class="native-settings">
+            <summary class="native-icon" aria-label="Cài đặt phát" title="Cài đặt phát"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.1 3.3h3.8l.6 2.4 2 .9 2.2-1.1 2 3.4-1.7 1.6v2.9l1.7 1.6-2 3.4-2.2-1.1-2 .9-.6 2.4h-3.8l-.6-2.4-2-.9-2.2 1.1-2-3.4 1.7-1.6v-2.9L3.3 8.9l2-3.4 2.2 1.1 2-.9Z"/><circle cx="12" cy="12" r="2.6"/></svg></summary>
+            <div class="native-settings-panel"><label>Âm lượng <input class="native-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Âm lượng"></label><label>Tốc độ phát <select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label></div>
+          </details>
+          <button class="native-icon" type="button" data-player="full" aria-label="Toàn màn hình" title="Toàn màn hình"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+        </div>
+      </div></div>
       <div class="native-error" role="status" hidden><p>Chưa tải được video. Bấm Phát để thử lại.</p></div>
     </div>`;
   }

@@ -11,7 +11,7 @@
     const $ = s => root.querySelector(s);
     const video=$('video'), stage=$('.native-stage'), caption=$('.native-caption'), progress=$('.native-seek');
     const play=$('[data-player="play"]'), mute=$('[data-player="mute"]'), cc=$('[data-player="cc"]'), full=$('[data-player="full"]');
-    const clock=$('.native-clock'), err=$('.native-error'), rate=$('.native-speed');
+    const clock=$('.native-clock'), err=$('.native-error'), rate=$('.native-speed'), volume=$('.native-volume'), settings=$('.native-settings');
     const trackEl=video.querySelector('track');
     const track=trackEl?.track;
     const captionsOn=()=>cc ? cc.getAttribute('aria-pressed')==='true' : root.dataset.captions==='true';
@@ -23,7 +23,9 @@
       progress.style.setProperty('--played',String(d > 0 ? (video.currentTime/d)*100 : 0)+'%');
       clock.textContent=time(video.currentTime)+' / '+time(d);
       play.setAttribute('aria-label',video.paused?'Phát':'Tạm dừng');
-      play.textContent=video.paused?'▶':'❚❚';
+      if(play.querySelector('svg'))play.dataset.paused=String(video.paused);
+      else play.textContent=video.paused?'▶':'❚❚';
+      if(volume) volume.value=String(video.muted?0:video.volume);
       if(mute){mute.setAttribute('aria-pressed',String(video.muted));mute.textContent=video.muted?'Tắt tiếng':'Có tiếng';}
     };
     const redraw=()=>{
@@ -72,7 +74,10 @@
     $('[data-player="ahead"]')?.addEventListener('click',()=>jump(10));
     mute?.addEventListener('click',()=>{video.muted=!video.muted;update();});
     cc?.addEventListener('click',()=>{cc.setAttribute('aria-pressed',String(!captionsOn()));redraw();});
-    rate.addEventListener('change',()=>{video.playbackRate=Number(rate.value)||1;});
+    rate?.addEventListener('change',()=>{video.playbackRate=Number(rate.value)||1;if(settings)settings.open=false;});
+    volume?.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;});
+    root.addEventListener('click',e=>{if(settings?.open&&!settings.contains(e.target))settings.open=false;});
+    settings?.addEventListener('keydown',e=>{if(e.key==='Escape'){settings.open=false;settings.querySelector('summary')?.focus();}});
     full.addEventListener('click',async()=>{
       try {
         if(document.fullscreenElement)await document.exitFullscreen();

@@ -21,3 +21,28 @@
 .native-error a{text-decoration:underline;color:#ffdbab}
 .native-alternative{margin:7px 3px 0;text-align:right;font-size:.8rem}
 .native-alternative a{color:#ebcf9c;text-decoration:underline;text-underline-offset:.15em}
+
+/* Compact dark controls, without overlaying the subtitle area. */
+.native-player{--accent:#f5bb61;border-radius:9px;background:#0e0f11;color:#fff}
+.native-controls{background:linear-gradient(#1c1d20,#111214);padding:3px 7px 4px}
+.native-seek{height:3px;display:block;margin:3px 0 3px;border-radius:100px}
+.native-seek::-webkit-slider-thumb{width:10px;height:10px}
+.native-seek::-moz-range-thumb{width:10px;height:10px}
+.native-controls-row{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:nowrap;min-height:34px}
+.native-controls-group{display:flex;align-items:center;gap:3px;background:#09090b80;border-radius:9px;padding:0 3px;min-width:0}
+.native-controls-end{gap:1px}
+.native-player .native-icon{color:#fff;width:36px;min-width:36px;height:34px;min-height:34px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;background:none;border:0;border-radius:7px;padding:0;cursor:pointer}
+.native-player .native-icon:hover,.native-settings[open]>.native-icon{background:#ffffff18}
+.native-icon svg{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.native-icon[data-player="play"] svg{stroke-width:0}
+.native-icon[data-player="play"][data-paused="true"] .icon-pause,.native-icon[data-player="play"][data-paused="false"] .icon-play{display:none}
+.native-settings{position:relative;z-index:2}
+.native-settings summary{list-style:none}
+.native-settings summary::-webkit-details-marker{display:none}
+.native-settings summary:focus-visible,.native-volume:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.native-settings-panel{position:absolute;z-index:3;right:0;bottom:40px;width:min(224px,calc(100vw - 62px));padding:8px 10px;border:1px solid #ffffff24;border-radius:8px;background:#151619f5;box-shadow:0 7px 26px #0008}
+.native-settings-panel label{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#fff;white-space:nowrap;font:600 .8rem system-ui,sans-serif;padding:4px 0}
+.native-settings-panel .native-speed{min-height:29px;padding:2px 5px}
+.native-volume{width:76px;max-width:40%;accent-color:var(--accent);cursor:pointer}
+.native-clock{margin:0;padding:0 6px 0 0;color:#f2f2f2;font-size:.76rem}
+.native-player [hidden]{display:none!important}
