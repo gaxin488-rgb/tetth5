@@ -21,7 +21,8 @@
   "vars": {
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
-    "R2_STORAGE_LIMIT_GB": "9"
+    "R2_STORAGE_LIMIT_GB": "9",
+    "NATIVE_DRIVE_ENABLED": "1"
   },
   "observability": { "enabled": true }
 }

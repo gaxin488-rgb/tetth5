@@ -23,7 +23,25 @@ export default {
   }
 };
 
+// This pilot never accepts a caller-provided Drive ID. Published catalog
+// video URLs must still point at the exact source already shared by the site.
+const NATIVE_DRIVE_PILOT = Object.freeze({
+  "ipzz-037": "1ohpv8X2j1NMwY40-i_zhCwANsI5qFD3W",
+});
+async function nativeDriveMedia(request, env, url) {
+  if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
+  if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
+  const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
+  const slug=match?.[1];
+  if (!slug || !Object.hasOwn(NATIVE_DRIVE_PILOT,slug)) return json({error:"not_found"},404);
+  const id=NATIVE_DRIVE_PILOT[slug];
+  const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
+  if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
+  return driveTest.stream(request,env,id);
+}
+
 async function handleApi(request, env, ctx, url) {
+  if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url);
   const method = request.method.toUpperCase();
   if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url);
   const characterMappingMatch = url.pathname.match(/^\/api\/movies\/([^/]+)\/character-mapping$/);

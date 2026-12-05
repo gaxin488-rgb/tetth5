@@ -325,6 +325,18 @@
       }).join('')}</ul></aside>`;
   }
 
+  function nativeMoviePlayer(source, backdrop) {
+    const fallback = new URL(location.href);
+    fallback.searchParams.delete('player');
+    return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero">
+      <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" src="${esc(source)}"><track kind="subtitles" srclang="vi" label="Tiếng Việt" src="/caps/ipzz-037.vi.vtt"></video>
+      <div class="native-caption" hidden></div></div>
+      <div class="native-controls"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua">
+      <div class="native-controls-row"><button type="button" data-player="play" aria-label="Phát">▶</button><button type="button" data-player="back" aria-label="Lùi 10 giây">−10</button><button type="button" data-player="ahead" aria-label="Tiến 10 giây">+10</button><output class="native-clock">0:00 / 0:00</output><button type="button" data-player="mute" aria-label="Tắt hoặc bật tiếng">Âm thanh</button><button type="button" data-player="cc" aria-label="Phụ đề" aria-pressed="true">CC</button><select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select><button type="button" data-player="full" aria-label="Toàn màn hình">⛶</button></div></div>
+      <div class="native-error" hidden><p>Không tải được nguồn Drive trong trình phát riêng.</p><a href="${esc(fallback.pathname+fallback.search+fallback.hash)}">Quay lại trình phát Google Drive</a></div>
+    </div>`;
+  }
+
   async function watch(slug, requestedEpisode = 0) {
     const m = await loadMovieDetails(slug);
     if (!m || !m.slug) return notFound();
@@ -340,7 +352,10 @@
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
     const driveTest = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1
       && DRIVE_PREVIEW_ENABLED;
-    const source = driveTest ? '/_drive-test/video.mp4'
+    const pilotNative = !IS_FILE_PREVIEW && m.type === 'movie' && slug === 'ipzz-037' &&
+      !!drivePreview(sourceUrl) && new URLSearchParams(location.search).get('player') === 'native' &&
+      typeof window.CineZeroNative?.connect === 'function';
+    const source = pilotNative ? '/api/native-drive/ipzz-037.mp4' : driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl);
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const googleDrive = drivePreview(source);
@@ -363,10 +378,10 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap">${googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${pilotNative ? ' with-native-player' : ''}">${pilotNative ? nativeMoviePlayer(source, m.backdrop_url) : googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
-      ${nativeVideo ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
+      ${nativeVideo && !pilotNative ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
     const video = document.querySelector('#videoPlayer');
     if (video) {
@@ -379,7 +394,8 @@
       let lastSaved = 0;
       video.addEventListener('timeupdate', () => { if (video.currentTime - lastSaved > 5) { const p = store.get('cinezero_progress', {}); p[watchKey] = Math.floor(video.currentTime); store.set('cinezero_progress', p); lastSaved = video.currentTime; } });
       video.addEventListener('play', () => { if (!IS_FILE_PREVIEW && !driveTest) fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }).catch(() => {}); });
-      attachSubtitles(video, slug, episodeNumber);
+      if (pilotNative) window.CineZeroNative.connect(video.closest('.native-player'));
+      else attachSubtitles(video, slug, episodeNumber);
     }
   }
 

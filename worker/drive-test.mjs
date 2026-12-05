@@ -67,15 +67,11 @@ export function makeWorker(fetcher=fetch) {
     tokenCache.set(env,{token:value.access_token,until:now+Number(value.expires_in)});
     return value.access_token;
   }
-  return {async fetch(req,env) {
-    const {pathname}=new URL(req.url);
-    if (env.DRIVE_TEST_ENABLED !== "1") return reply(null,404);
-    if (pathname!=="/_drive-test" && pathname!=="/_drive-test/video.mp4") return reply(null,404);
+  async function stream(req,env,fileId) {
     if (req.method!=="GET" && req.method!=="HEAD") return reply(null,405,{allow:"GET, HEAD"});
-    if (pathname==="/_drive-test") return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1"});
     try {
       const head=req.method==="HEAD";
-      if(!/^[A-Za-z0-9_-]{10,128}$/.test(env.DRIVE_FILE_ID||"")) return reply("Chưa cấu hình quyền đọc MP4.",503);
+      if(!/^[A-Za-z0-9_-]{10,128}$/.test(fileId||"")) return reply("Chưa cấu hình quyền đọc MP4.",503);
       const requested=req.headers.get("range");
       if(requested && !/^bytes=(?:\d+-\d*|-\d+)$/.test(requested)) return reply("Range không hợp lệ.",400);
       const apiKey=env.DRIVE_PUBLIC_API_KEY;
@@ -83,7 +79,7 @@ export function makeWorker(fetcher=fetch) {
       const headers=apiKey ? {"x-goog-api-key":apiKey} : {authorization:"Bearer "+await accessToken(env)};
       if(head) headers.range="bytes=0-0";
       else if(requested) headers.range=requested;
-      const result=await fetchMedia(fetcher,DRIVE+env.DRIVE_FILE_ID+"?alt=media",headers);
+      const result=await fetchMedia(fetcher,DRIVE+fileId+"?alt=media",headers);
       const range=result.headers.get("content-range");
       if(result.status===416) {
         await result.body?.cancel().catch(()=>{});
@@ -107,6 +103,14 @@ export function makeWorker(fetcher=fetch) {
       const reason=["redirect_invalid","redirect_host","drive_token"].includes(e.message) ? e.message : "fetch_error";
       return reply("Không kết nối được nguồn phát.",502,{"x-cinezero-drive-error":reason});
     }
+  }
+  return {stream,async fetch(req,env) {
+    const {pathname}=new URL(req.url);
+    if (env.DRIVE_TEST_ENABLED !== "1") return reply(null,404);
+    if (pathname!=="/_drive-test" && pathname!=="/_drive-test/video.mp4") return reply(null,404);
+    if (req.method!=="GET" && req.method!=="HEAD") return reply(null,405,{allow:"GET, HEAD"});
+    if (pathname==="/_drive-test") return reply(null,303,{location:"/?cineDrive=1#watch/yosuga-no-sora/1"});
+    return stream(req,env,env.DRIVE_FILE_ID);
   }};
 }
 export default makeWorker();
