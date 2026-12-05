@@ -11,7 +11,7 @@ export default {
       }
       if (url.pathname === '/_drive-test' || url.pathname.startsWith('/_drive-test/')) {
         if (url.hostname !== '2ten.dpdns.org') return new Response(null, {status:404,headers:{'cache-control':'no-store'}});
-        return driveTest.fetch(request, env);
+        return driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
       }
       if (url.pathname.startsWith('/media/')) return serveMedia(request, env, url.pathname.slice(7));
       if (url.pathname.startsWith('/api/')) return handleApi(request, env, ctx, url);
@@ -33,15 +33,7 @@ const NATIVE_DRIVE_FILES = Object.freeze({
   "ipx-633": "1o-ARExTwZQawUVgZxNJs6jt8GUXC-zzs",
   "ipzz-037": "1ohpv8X2j1NMwY40-i_zhCwANsI5qFD3W",
 });
-async function nativeDriveMedia(request, env, url) {
-  if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
-  if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
-  const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
-  const slug=match?.[1];
-  if (!slug || !Object.hasOwn(NATIVE_DRIVE_FILES,slug)) return json({error:"not_found"},404);
-  const id=NATIVE_DRIVE_FILES[slug];
-  const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
-  if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
+function boundVideoRange(request) {
   // Browsers use open-ended ranges. Bound each response so intermediaries
   // don't have to relay a single multi-gigabyte response before playback.
   const open = request.method === "GET" && /^bytes=(\d+)-$/.exec(request.headers.get("Range") || "");
@@ -53,10 +45,21 @@ async function nativeDriveMedia(request, env, url) {
       request = new Request(request, {headers});
     }
   }
+  return request;
+}
+async function nativeDriveMedia(request, env, url) {
+  if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
+  if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
+  const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
+  const slug=match?.[1];
+  if (!slug || !Object.hasOwn(NATIVE_DRIVE_FILES,slug)) return json({error:"not_found"},404);
+  const id=NATIVE_DRIVE_FILES[slug];
+  const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
+  if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
   // New catalog sources must continue to be public at the Drive origin.
   // Never relay a private file through the configured service account.
   const upstream = slug === "ipzz-037" ? env : { DRIVE_PUBLIC_API_KEY: env.DRIVE_PUBLIC_API_KEY };
-  return driveTest.stream(request,upstream,id);
+  return driveTest.stream(boundVideoRange(request),upstream,id);
 }
 
 async function handleApi(request, env, ctx, url) {
