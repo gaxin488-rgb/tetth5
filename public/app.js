@@ -10,6 +10,23 @@
   const subtitleCache = new Map();
   const movieDetailCache = new Map();
   const IS_FILE_PREVIEW = location.protocol === 'file:';
+  const DRIVE_PREVIEW_ENABLED = (() => {
+    if (IS_FILE_PREVIEW) return false;
+    const key = 'cinezero_drive_preview';
+    const url = new URL(location.href);
+    if (!url.searchParams.has('cineDrive')) {
+      try { return sessionStorage.getItem(key) === '1'; }
+      catch { return false; }
+    }
+    const enabled = url.searchParams.get('cineDrive') === '1';
+    try {
+      if (enabled) sessionStorage.setItem(key, '1');
+      else sessionStorage.removeItem(key);
+    } catch {}
+    url.searchParams.delete('cineDrive');
+    try { history.replaceState(history.state, '', url); } catch {}
+    return enabled;
+  })();
   const assetUrl = value => {
     const url = String(value || '');
     return IS_FILE_PREVIEW && url.startsWith('/') ? `.${url}` : url;
@@ -322,7 +339,7 @@
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
     const driveTest = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1
-      && new URLSearchParams(location.search).get('cineDrive') === '1';
+      && DRIVE_PREVIEW_ENABLED;
     const source = driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : sourceUrl);
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
