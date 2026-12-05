@@ -107,6 +107,7 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
 
 /* Rounded navigation and a compact poster on the backdrop plus a full card beneath it. */
 .site-header {
+  position:absolute;
   inset:8px max(var(--cinema-gutter),calc((100vw - var(--cinema-width))/2)) auto;
   height:calc(var(--header) - 8px);
   padding-inline:clamp(10px,1.5vw,22px);
