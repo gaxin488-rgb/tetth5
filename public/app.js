@@ -324,14 +324,14 @@
     }).join('')}</nav>` : '';
     const recommendations = watchRecommendations(m);
     app.innerHTML = `<section class="watch-page watch-refresh">
+      <div class="watch-layout${recommendations ? ' has-recommendations' : ''}">
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
-      <button class="button secondary" id="watchFavorite">${isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'}</button></div></header>
-      <div class="watch-layout${recommendations ? ' has-recommendations' : ''}"><div class="watch-main"><div class="player-shell"><div class="player-wrap">${googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      </div></header>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap">${googleDrive ? `<iframe class="drive-player" src="${esc(googleDrive.embed)}" title="Phát ${esc(m.title)} trên Google Drive" allowfullscreen referrerpolicy="no-referrer"></iframe>` : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
-    document.querySelector('#watchFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug) ? '♥ Đã lưu' : '♡ Lưu phim'; });
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
     const video = document.querySelector('#videoPlayer');
     if (video) {
