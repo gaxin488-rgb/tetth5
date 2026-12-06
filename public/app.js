@@ -429,22 +429,21 @@
       }).join('')}</ul></aside>`;
   }
 
-  function nativeMoviePlayer(source, backdrop, track) {
+  function nativeMoviePlayer(source, backdrop, track, nextHref = "") {
     return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero" data-captions="${Boolean(track)}">
       <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" src="${esc(source)}">${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
       <div class="native-caption" hidden></div></div>
-      <div class="native-controls"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua">
+      <div class="native-controls"><div class="native-timeline"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua"><output class="native-seek-tooltip" hidden></output></div>
       <div class="native-controls-row">
         <div class="native-controls-group">
           <button class="native-icon" type="button" data-player="play" data-paused="true" aria-label="Phát"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.7v14.6L20 12Z" fill="currentColor"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor"/></svg></button>
+          ${nextHref ? `<a class="native-icon" href="${esc(nextHref)}" aria-label="Tập tiếp theo" title="Tập tiếp theo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7zM18 5h2v14h-2z" fill="currentColor" stroke="none"/></svg></a>` : ""}
+          <div class="native-volume-group"><button class="native-icon" type="button" data-player="mute" aria-label="Tắt tiếng" aria-pressed="false" title="Âm lượng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke="none"/><path class="icon-sound" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="icon-muted" d="m15 9 6 6m0-6-6 6"/></svg></button><input class="native-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Âm lượng"></div>
           <output class="native-clock">0:00 / 0:00</output>
         </div>
         <div class="native-controls-group native-controls-end">
-          ${track ? `<button class="native-icon" type="button" data-player="cc" aria-pressed="true" aria-label="Phụ đề tiếng Việt" title="Bật hoặc tắt phụ đề tiếng Việt">CC</button>` : ''}
-          <details class="native-settings">
-            <summary class="native-icon" aria-label="Cài đặt phát" title="Cài đặt phát"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.1 3.3h3.8l.6 2.4 2 .9 2.2-1.1 2 3.4-1.7 1.6v2.9l1.7 1.6-2 3.4-2.2-1.1-2 .9-.6 2.4h-3.8l-.6-2.4-2-.9-2.2 1.1-2-3.4 1.7-1.6v-2.9L3.3 8.9l2-3.4 2.2 1.1 2-.9Z"/><circle cx="12" cy="12" r="2.6"/></svg></summary>
-            <div class="native-settings-panel"><label>Âm lượng <input class="native-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Âm lượng"></label><label>Tốc độ phát <select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label></div>
-          </details>
+          <button class="native-icon" type="button" data-player="pip" aria-label="Trình phát nổi" title="Trình phát nổi" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><rect x="12" y="12" width="7" height="6" fill="currentColor" stroke="none"/></svg></button>
+          <button class="native-icon" type="button" data-player="theater" aria-label="Chế độ rạp phim" aria-pressed="false" title="Chế độ rạp phim"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="1"/></svg></button>
           <button class="native-icon" type="button" data-player="full" aria-label="Toàn màn hình" title="Toàn màn hình"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
         </div>
       </div></div>
@@ -462,6 +461,8 @@
       ? episodes.find(episode => Number(episode.episode_number) === Number(requestedEpisode)) || episodes[0]
       : null;
     const episodeNumber = selectedEpisode ? Number(selectedEpisode.episode_number) : 0;
+    const nextEpisode = selectedEpisode ? episodes[episodes.indexOf(selectedEpisode) + 1] : null;
+    const nextHref = nextEpisode ? `#watch/${encodeURIComponent(slug)}/${Number(nextEpisode.episode_number)}` : '';
     const episodeLabel = selectedEpisode ? `Tập ${String(episodeNumber).padStart(2, '0')}` : '';
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
@@ -513,7 +514,7 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber)) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber), nextHref) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${serverMenu}
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
