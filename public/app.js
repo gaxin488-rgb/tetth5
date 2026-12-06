@@ -433,8 +433,7 @@
     const directSeries = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1;
     const driveTest = directSeries;
     const drive = drivePreview(sourceUrl);
-    const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && drive &&
-      standaloneDriveTitles.has(slug);
+    const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && Boolean(drive);
     const driveSource = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : drive ? '' : sourceUrl);
     const preferredServer = store.get('cinezero_preferred_server', 'drive');
@@ -500,6 +499,7 @@
           const wasPlaying = !video.paused;
           const sourceEl = video.querySelector('source');
           if (sourceEl) sourceEl.src = nextUrl;
+          video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
           video.src = nextUrl;
           video.load();
           video.addEventListener('loadedmetadata', () => {

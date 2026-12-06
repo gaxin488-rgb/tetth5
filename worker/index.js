@@ -69,15 +69,17 @@ function boundVideoRange(request) {
   }
   return request;
 }
+const ALLOWED_DRIVE_HOSTS = new Set(["2ten.dpdns.org", "tetth5.gaxin488.workers.dev"]);
 async function nativeDriveMedia(request, env, url) {
-  if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
+  if (env.NATIVE_DRIVE_ENABLED !== "1" || !ALLOWED_DRIVE_HOSTS.has(url.hostname) || !env.DB) return json({error:"not_found"},404);
   if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
   const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
   const slug=match?.[1];
-  if (!slug || !Object.hasOwn(NATIVE_DRIVE_FILES,slug)) return json({error:"not_found"},404);
-  const id=NATIVE_DRIVE_FILES[slug];
+  if (!slug) return json({error:"not_found"},404);
   const m=await env.DB.prepare("SELECT video_url FROM movies WHERE slug=? AND status='published' AND type='movie' LIMIT 1").bind(slug).first();
-  if (!m || m.video_url !== `https://drive.google.com/file/d/${id}/preview`) return json({error:"not_found"},404);
+  const idMatch = String(m?.video_url || "").match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})\/preview$/);
+  const id = idMatch?.[1] || (Object.hasOwn(NATIVE_DRIVE_FILES, slug) ? NATIVE_DRIVE_FILES[slug] : "");
+  if (!id) return json({error:"not_found"},404);
   // New catalog sources must continue to be public at the Drive origin.
   // Never relay a private file through the configured service account.
   const upstream = slug === "ipzz-037" ? env : { DRIVE_PUBLIC_API_KEY: env.DRIVE_PUBLIC_API_KEY };
