@@ -59,6 +59,9 @@
   // published record and exact Drive file ID; never source arbitrary URLs here.
   const standaloneDriveTitles = new Set(['ipzz-037', 'ipx-328', 'ipx-540', 'ipx-633', 'ipx-954', 'meyd-664']);
   const existingViCaptions = Object.freeze({
+    'dsod-060': '/caps/dsod-060.vi.vtt',
+    'ssni-727': '/caps/ssni-727.vi.vtt',
+    'snos-377': '/caps/snos-377.vi.vtt',
     'ipzz-037': '/caps/ipzz-037.vi.vtt',
     'ipx-118': '/caps/ipx-118.vi.vtt',
     'abp-984': '/caps/abp-984.vi.vtt',
