@@ -457,9 +457,9 @@
     const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && Boolean(drive);
     const driveSource = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : drive ? '' : sourceUrl);
-    const preferredServer = store.get('cinezero_preferred_server', 'drive');
-    let activeServer = preferredServer === 'telegram' && telegramUrl ? 'telegram'
-      : (driveSource ? 'drive' : (telegramUrl ? 'telegram' : 'drive'));
+    const preferredServer = store.get('cinezero_preferred_server', 'telegram');
+    let activeServer = preferredServer === 'drive' && driveSource ? 'drive'
+      : (telegramUrl ? 'telegram' : 'drive');
     const source = activeServer === 'telegram' ? telegramUrl : driveSource;
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const nativeVideo = Boolean(source);
@@ -535,10 +535,17 @@
     if (video) {
       const unavailable = document.querySelector('#videoUnavailable');
       const reportVideoError = () => {
-        if (!autoSwitched && activeServer === 'drive' && telegramUrl) {
-          autoSwitched = true;
-          switchServer('telegram', '#1 quá tải, tự chuyển sang #2');
-          return;
+        if (!autoSwitched) {
+          if (activeServer === 'telegram' && driveSource) {
+            autoSwitched = true;
+            switchServer('drive', '#2 chưa phản hồi, tự chuyển sang #1');
+            return;
+          }
+          if (activeServer === 'drive' && telegramUrl) {
+            autoSwitched = true;
+            switchServer('telegram', '#1 quá tải, tự chuyển sang #2');
+            return;
+          }
         }
         if (unavailable) unavailable.hidden = false;
       };
