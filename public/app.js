@@ -89,7 +89,10 @@
     'ipx-954': '/caps/ipx-954.vi.vtt',
     'meyd-664': '/caps/meyd-664.vi.vtt',
     'juq-471': '/media/subtitles/JUQ-471.vi.vtt',
-    'pred-785': '/media/subtitles/PRED-785.vi.vtt'
+    'pred-785': '/media/subtitles/PRED-785.vi.vtt',
+    'mida-117': '/media/subtitles/MIDA-117.vi.vtt',
+    'ipzz-934': '/media/subtitles/IPZZ-934.vi.vtt',
+    'midv-250': '/media/subtitles/MIDV-250.vi.vtt'
   });
   function vietnameseTrack(slug, episodeNumber) {
     if (slug === 'yosuga-no-sora' && Number.isInteger(episodeNumber) && episodeNumber >= 2 && episodeNumber <= 12) {
