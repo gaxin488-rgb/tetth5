@@ -60,6 +60,7 @@
   const standaloneDriveTitles = new Set(['ipzz-037', 'ipx-328', 'ipx-540', 'ipx-633', 'ipx-954', 'meyd-664']);
   const existingViCaptions = Object.freeze({
     'ipzz-037': '/caps/ipzz-037.vi.vtt',
+    'ipx-118': '/caps/ipx-118.vi.vtt',
     'ipx-328': '/caps/ipx-328.vi.vtt',
     'ipx-540': '/caps/ipx-540.vi.vtt',
     'ipx-633': '/caps/ipx-633.vi.vtt',
