@@ -483,36 +483,44 @@
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
-    const serverStatus = document.querySelector('#serverStatus');
     const serverButtons = [...document.querySelectorAll('[data-server]')];
     const video = document.querySelector('#videoPlayer');
+    let autoSwitched = false;
+    const switchServer = (next, reason = '') => {
+      const nextUrl = next === 'telegram' ? telegramUrl : driveSource;
+      if (!nextUrl || next === activeServer) return false;
+      activeServer = next;
+      store.set('cinezero_preferred_server', next);
+      serverButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.server === activeServer)));
+      if (video) {
+        const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const wasPlaying = !video.paused;
+        const sourceEl = video.querySelector('source');
+        if (sourceEl) sourceEl.src = nextUrl;
+        video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
+        video.src = nextUrl;
+        video.load();
+        video.addEventListener('loadedmetadata', () => {
+          if (resumeAt > 2 && resumeAt < video.duration - 5) video.currentTime = resumeAt;
+          if (wasPlaying) video.play().catch(() => {});
+        }, { once: true });
+      }
+      notify(reason || (activeServer === 'telegram' ? 'Đã chuyển sang #2' : 'Đã chuyển sang #1'));
+      return true;
+    };
     serverButtons.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.server;
-        const nextUrl = next === 'telegram' ? telegramUrl : driveSource;
-        if (!nextUrl || next === activeServer) return;
-        activeServer = next;
-        store.set('cinezero_preferred_server', next);
-        serverButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.server === activeServer)));
-        if (video) {
-          const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-          const wasPlaying = !video.paused;
-          const sourceEl = video.querySelector('source');
-          if (sourceEl) sourceEl.src = nextUrl;
-          video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
-          video.src = nextUrl;
-          video.load();
-          video.addEventListener('loadedmetadata', () => {
-            if (resumeAt > 2 && resumeAt < video.duration - 5) video.currentTime = resumeAt;
-            if (wasPlaying) video.play().catch(() => {});
-          }, { once: true });
-        }
-        notify(activeServer === 'telegram' ? 'Đã chuyển sang #2' : 'Đã chuyển sang #1');
-      });
+      btn.addEventListener('click', () => { switchServer(btn.dataset.server); });
     });
     if (video) {
       const unavailable = document.querySelector('#videoUnavailable');
-      const reportVideoError = () => { if (unavailable) unavailable.hidden = false; };
+      const reportVideoError = () => {
+        if (!autoSwitched && activeServer === 'drive' && telegramUrl) {
+          autoSwitched = true;
+          switchServer('telegram', '#1 quá tải, tự chuyển sang #2');
+          return;
+        }
+        if (unavailable) unavailable.hidden = false;
+      };
       video.addEventListener('error', reportVideoError);
       video.querySelector('source')?.addEventListener('error', reportVideoError);
       video.addEventListener('loadedmetadata', () => { if (unavailable) unavailable.hidden = true; });
