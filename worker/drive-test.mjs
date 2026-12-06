@@ -55,7 +55,10 @@ export function makeWorker(fetcher=fetch) {
     const now=Math.floor(Date.now()/1000);
     const cached=tokenCache.get(env);
     if (cached && cached.until>now+60) return cached.token;
-    const pk=env.DRIVE_SERVICE_PK.replace(/\\n/g,"\n").replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
+    const pk=String(env.DRIVE_SERVICE_PK || "")
+      .replace(/\\+n/g,"")
+      .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----/g,"")
+      .replace(/[^A-Za-z0-9+/=]/g,"");
     const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(pk),x=>x.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
     const encode=x=>b64url(enc.encode(JSON.stringify(x)));
     const payload=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:env.DRIVE_SERVICE_EMAIL,scope:"https://www.googleapis.com/auth/drive.readonly",aud:GOOGLE_TOKEN,iat:now,exp:now+3600});
