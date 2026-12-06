@@ -444,12 +444,13 @@
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const nativeVideo = Boolean(source);
     const useStandalone = nativeVideo && typeof window.CineZeroNative?.connect === 'function';
-    const serverMenu = `<section class="watch-panel watch-server-panel" aria-label="Chọn nguồn phát">
-      <div class="watch-server-head"><h2>Chọn Server</h2><span id="serverStatus" class="watch-server-status">${activeServer === 'telegram' ? 'Đang phát: Server 2 · Telegram' : (driveSource ? 'Đang phát: Server 1 · Google Drive' : 'Chưa có nguồn phát trực tiếp')}</span></div>
-      <nav class="watch-servers" aria-label="Danh sách server">
-        <button type="button" class="watch-server-btn" data-server="drive" aria-pressed="${activeServer === 'drive'}" ${driveSource ? '' : 'disabled'}>Server 1 · Google Drive${driveSource ? '' : ' (Chưa có)'}</button>
-        <button type="button" class="watch-server-btn" data-server="telegram" aria-pressed="${activeServer === 'telegram'}" ${telegramUrl ? '' : 'disabled'}>Server 2 · Telegram${telegramUrl ? '' : ' (Chưa gắn)'}</button>
-      </nav>
+    const serverMenu = `<section class="watch-panel watch-server-panel" aria-label="Chọn server">
+      <div class="watch-server-head"><h2>Server</h2>
+        <nav class="watch-servers" aria-label="Danh sách server">
+          <button type="button" class="watch-server-btn" data-server="drive" aria-pressed="${activeServer === 'drive'}" ${driveSource ? '' : 'disabled'}>#1</button>
+          <button type="button" class="watch-server-btn" data-server="telegram" aria-pressed="${activeServer === 'telegram'}" ${telegramUrl ? '' : 'disabled'}>#2</button>
+        </nav>
+      </div>
     </section>`;
     // Old links may carry a legacy Drive player override; there is no iframe mode.
     const cleanWatch = new URL(location.href);
@@ -494,7 +495,6 @@
         activeServer = next;
         store.set('cinezero_preferred_server', next);
         serverButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.server === activeServer)));
-        if (serverStatus) serverStatus.textContent = activeServer === 'telegram' ? 'Đang phát: Server 2 · Telegram' : 'Đang phát: Server 1 · Google Drive';
         if (video) {
           const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
           const wasPlaying = !video.paused;
@@ -507,7 +507,7 @@
             if (wasPlaying) video.play().catch(() => {});
           }, { once: true });
         }
-        notify(activeServer === 'telegram' ? 'Đã chuyển sang Server 2 (Telegram)' : 'Đã chuyển sang Server 1 (Google Drive)');
+        notify(activeServer === 'telegram' ? 'Đã chuyển sang #2' : 'Đã chuyển sang #1');
       });
     });
     if (video) {
