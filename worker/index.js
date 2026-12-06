@@ -20,7 +20,10 @@ export default {
       const adminPath = String(env.ADMIN_PATH || '').trim().replace(/^\/+|\/+$/g, '');
       if (adminPath && /^[a-zA-Z0-9_-]{8,}$/.test(adminPath)) {
         if (url.pathname === `/${adminPath}` || url.pathname === `/${adminPath}/`) {
-          const assetRes = await env.ASSETS.fetch(new Request(new URL('/admin.html', url), request));
+          let assetRes = await env.ASSETS.fetch(new Request(new URL('/admin', url), request));
+          if (assetRes.status === 404) {
+            assetRes = await env.ASSETS.fetch(new Request(new URL('/admin.html', url), request));
+          }
           const html = (await assetRes.text()).replace('src="./admin.js"', `src="/${adminPath}.js"`);
           return new Response(html, { status: assetRes.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
         }
