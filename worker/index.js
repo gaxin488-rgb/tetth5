@@ -124,11 +124,28 @@ async function handleApi(request, env, ctx, url) {
 
 
   if (url.pathname.startsWith('/api/admin/')) {
-    const denied = authorize(request, env);
-    if (denied) return denied;
+    const authResult = await authorize(request, env);
+    if (authResult.denied) return authResult.denied;
+    const actor = authResult.actor;
+    if (url.pathname === '/api/admin/me' && method === 'GET') {
+      return json({ ok: true, email: actor.email, role: actor.role, auth: actor.auth, can_manage_admins: actor.canManageAdmins });
+    }
     if (url.pathname === '/api/admin/r2-multipart') return handleR2Multipart(request, env, url);
     if (url.pathname === '/api/admin/storage' && method === 'GET') return adminStorage(env, url);
     if (!env.DB) return json({ error: 'D1 chưa được cấu hình. Hãy dùng wrangler.full.jsonc.' }, 503);
+    if (url.pathname === '/api/admin/users' && method === 'GET') {
+      if (!actor.canManageAdmins) return json({ error: 'Chỉ chủ sở hữu mới được quản lý Gmail admin.' }, 403);
+      return adminListUsers(env);
+    }
+    if (url.pathname === '/api/admin/users' && method === 'POST') {
+      if (!actor.canManageAdmins) return json({ error: 'Chỉ chủ sở hữu mới được cấp quyền Gmail admin.' }, 403);
+      return adminAddUser(request, env, actor);
+    }
+    const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (adminUserMatch && method === 'DELETE') {
+      if (!actor.canManageAdmins) return json({ error: 'Chỉ chủ sở hữu mới được thu hồi quyền Gmail admin.' }, 403);
+      return adminRemoveUser(env, decodeURIComponent(adminUserMatch[1]));
+    }
     if (url.pathname === '/api/admin/movies' && method === 'GET') return adminListMovies(env);
     if (url.pathname === '/api/admin/movies' && method === 'POST') return createMovie(request, env);
     if (url.pathname === '/api/admin/subtitles' && method === 'POST') return registerSubtitle(request, env);
@@ -191,10 +208,153 @@ async function handleR2Multipart(request, env, url) {
   return json({ error: 'method_not_allowed' }, 405, { allow: 'POST, PUT, DELETE' });
 }
 
-function authorize(request, env) {
-  if (!env.ADMIN_TOKEN) return json({ error: 'ADMIN_TOKEN chưa được thiết lập.' }, 503);
-  const value = request.headers.get('authorization') || '';
-  return value === `Bearer ${env.ADMIN_TOKEN}` ? null : json({ error: 'unauthorized' }, 401);
+let cfAccessCertsCache = { domain: '', expiresAt: 0, keys: [] };
+
+function readCookie(request, name) {
+  const cookieHeader = request.headers.get('cookie') || '';
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return '';
+}
+
+function base64UrlToUint8Array(input) {
+  const padded = String(input || '').replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(String(input || '').length / 4) * 4, '=');
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function getAccessPublicKeys(teamDomain) {
+  const now = Date.now();
+  if (cfAccessCertsCache.domain === teamDomain && cfAccessCertsCache.expiresAt > now && cfAccessCertsCache.keys.length) {
+    return cfAccessCertsCache.keys;
+  }
+  const res = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, { cf: { cacheTtl: 600 } });
+  if (!res.ok) throw new Error(`access_certs_${res.status}`);
+  const data = await res.json();
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  cfAccessCertsCache = { domain: teamDomain, expiresAt: now + 10 * 60 * 1000, keys };
+  return keys;
+}
+
+async function verifyCloudflareAccessJwt(token, env) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 3) return null;
+  const teamDomain = String(env.CF_ACCESS_TEAM_DOMAIN || 'weathered-butterfly-a876.cloudflareaccess.com').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const expectedAud = String(env.CF_ACCESS_AUD || '').trim();
+  let header, payload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[1])));
+  } catch {
+    return null;
+  }
+  if (header?.alg !== 'RS256' || !header?.kid) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!payload?.exp || nowSec >= Number(payload.exp)) return null;
+  if (payload.iss !== `https://${teamDomain}`) return null;
+  if (expectedAud) {
+    const audList = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    if (!audList.includes(expectedAud)) return null;
+  }
+  const keys = await getAccessPublicKeys(teamDomain);
+  const jwk = keys.find(k => k.kid === header.kid);
+  if (!jwk) return null;
+  const cryptoKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const signature = base64UrlToUint8Array(parts[2]);
+  const signingInput = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, signature, signingInput);
+  if (!valid) return null;
+  const email = String(payload.email || '').trim().toLowerCase();
+  return email ? { email, payload } : null;
+}
+
+function primaryOwnerEmail(env) {
+  return String(env.ADMIN_OWNER_EMAIL || 'gaxin488@gmail.com').trim().toLowerCase();
+}
+
+async function authorize(request, env) {
+  const ownerEmail = primaryOwnerEmail(env);
+  const authHeader = request.headers.get('authorization') || '';
+  if (env.ADMIN_TOKEN && authHeader === `Bearer ${env.ADMIN_TOKEN}`) {
+    return { actor: { email: ownerEmail, role: 'owner', auth: 'token', canManageAdmins: true }, denied: null };
+  }
+  const jwt = request.headers.get('cf-access-jwt-assertion') || readCookie(request, 'CF_Authorization');
+  if (jwt) {
+    try {
+      const verified = await verifyCloudflareAccessJwt(jwt, env);
+      if (verified?.email) {
+        if (verified.email === ownerEmail) {
+          return { actor: { email: verified.email, role: 'owner', auth: 'access', canManageAdmins: true }, denied: null };
+        }
+        if (env.DB) {
+          try {
+            const row = await env.DB.prepare('SELECT email, role FROM admin_users WHERE lower(email)=? LIMIT 1').bind(verified.email).first();
+            if (row) {
+              const role = row.role === 'owner' ? 'owner' : 'editor';
+              return { actor: { email: verified.email, role, auth: 'access', canManageAdmins: role === 'owner' }, denied: null };
+            }
+          } catch (err) {
+            console.warn('admin_users lookup failed:', err?.message || err);
+          }
+        }
+        return { actor: null, denied: json({ error: 'forbidden', message: `Gmail ${verified.email} chưa được cấp quyền quản trị.` }, 403) };
+      }
+    } catch (err) {
+      console.warn('Cloudflare Access JWT verify failed:', err?.message || err);
+    }
+  }
+  if (!env.ADMIN_TOKEN && !env.CF_ACCESS_AUD) {
+    return { actor: null, denied: json({ error: 'ADMIN_TOKEN hoặc Cloudflare Access chưa được thiết lập.' }, 503) };
+  }
+  return { actor: null, denied: json({ error: 'unauthorized' }, 401) };
+}
+
+async function ensureAdminUsersTable(env) {
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_users (
+    email TEXT PRIMARY KEY,
+    role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+    added_by TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`).run();
+}
+
+async function adminListUsers(env) {
+  await ensureAdminUsersTable(env);
+  const owner = primaryOwnerEmail(env);
+  const result = await env.DB.prepare('SELECT email, role, added_by, created_at FROM admin_users ORDER BY role DESC, created_at ASC').all();
+  const rows = result.results || [];
+  const hasOwner = rows.some(r => String(r.email || '').toLowerCase() === owner);
+  const users = hasOwner ? rows : [{ email: owner, role: 'owner', added_by: 'system', created_at: '' }, ...rows];
+  return json({ owner_email: owner, users });
+}
+
+async function adminAddUser(request, env, actor) {
+  await ensureAdminUsersTable(env);
+  const body = await readJson(request);
+  const email = String(body.email || '').trim().toLowerCase();
+  const role = body.role === 'owner' ? 'owner' : 'editor';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) {
+    return json({ error: 'Email không hợp lệ.' }, 400);
+  }
+  await env.DB.prepare(`INSERT INTO admin_users(email, role, added_by, created_at) VALUES(?, ?, ?, datetime('now'))
+    ON CONFLICT(email) DO UPDATE SET role=excluded.role, added_by=excluded.added_by`).bind(email, role, actor.email).run();
+  return json({ ok: true, email, role }, 201);
+}
+
+async function adminRemoveUser(env, rawEmail) {
+  await ensureAdminUsersTable(env);
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email) return json({ error: 'Email không hợp lệ.' }, 400);
+  if (email === primaryOwnerEmail(env)) {
+    return json({ error: 'Không thể thu hồi quyền của chủ sở hữu chính.' }, 400);
+  }
+  await env.DB.prepare('DELETE FROM admin_users WHERE lower(email)=?').bind(email).run();
+  return json({ ok: true, email });
 }
 
 async function fallbackMovies(env) {
@@ -300,7 +460,7 @@ async function recordView(request, env, ctx) {
 }
 
 async function adminListMovies(env) {
-  const result = await env.DB.prepare(`SELECT id,slug,title,status,type,release_year,poster_url,updated_at FROM movies ORDER BY updated_at DESC`).all();
+  const result = await env.DB.prepare(`SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres FROM movies m ORDER BY m.updated_at DESC`).all();
   return json({ movies: result.results || [] });
 }
 
@@ -350,8 +510,8 @@ async function resolveMovieId(env, body) {
 async function createMovie(request, env) {
   const b = normalizeMovie(await readJson(request));
   if (!b.title || !b.slug || !b.description) return json({ error: 'title, slug và description là bắt buộc' }, 400);
-  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,featured,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured
+  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured,b.tags
   ).run();
   await syncGenres(env, Number(result.meta.last_row_id), b.genres);
   return json({ ok: true, id: result.meta.last_row_id }, 201);
@@ -359,8 +519,8 @@ async function createMovie(request, env) {
 
 async function updateMovie(request, env, id) {
   const b = normalizeMovie(await readJson(request));
-  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,featured=?,updated_at=datetime('now') WHERE id=?`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured,id
+  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured,b.tags,id
   ).run();
   await syncGenres(env, id, b.genres);
   return json({ ok: true });
@@ -486,7 +646,7 @@ function normalizeMovie(b) {
     duration_minutes: clampInt(b.duration_minutes,1,10000,90), status: b.status === 'draft' ? 'draft' : 'published', quality: String(b.quality || 'HD').slice(0,30),
     age_rating: String(b.age_rating || 'T13').slice(0,20), country: String(b.country || 'Việt Nam').slice(0,100), poster_url: String(b.poster_url || '/assets/posters/hanh-trinh-sao-bang.svg').slice(0,1000),
     backdrop_url: String(b.backdrop_url || '/assets/backdrops/hanh-trinh-sao-bang.svg').slice(0,1000), video_key: emptyNull(b.video_key), video_url: emptyNull(b.video_url),
-    featured: b.featured ? 1 : 0, genres: Array.isArray(b.genres) ? b.genres.map(x=>String(x).trim()).filter(Boolean) : []
+    featured: b.featured ? 1 : 0, tags: String(b.tags || '').trim().slice(0,1000), genres: Array.isArray(b.genres) ? b.genres.map(x=>String(x).trim()).filter(Boolean) : []
   };
 }
 function emptyNull(v){const x=String(v||'').trim();return x?x.slice(0,1000):null}

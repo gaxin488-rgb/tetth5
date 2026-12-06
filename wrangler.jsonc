@@ -22,7 +22,10 @@
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
     "R2_STORAGE_LIMIT_GB": "9",
-    "NATIVE_DRIVE_ENABLED": "1"
+    "NATIVE_DRIVE_ENABLED": "1",
+    "ADMIN_OWNER_EMAIL": "gaxin488@gmail.com",
+    "CF_ACCESS_TEAM_DOMAIN": "weathered-butterfly-a876.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "c6132268910157cf6929c1f137f4600d6358fb3f4a4c502871a527f6241791c9"
   },
   "observability": { "enabled": true }
 }
