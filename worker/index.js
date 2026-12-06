@@ -5,6 +5,18 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // Keep the fragment out of Location so browsers retain old #watch and #home links.
+    if (url.hostname === 'tetth5.gaxin488.workers.dev'
+        && (request.method === 'GET' || request.method === 'HEAD')
+        && (url.pathname === '/' || url.pathname === '/index.html' || request.headers.get('Sec-Fetch-Mode') === 'navigate')) {
+      url.protocol = 'https:';
+      url.hostname = '2ten.dpdns.org';
+      url.port = '';
+      return new Response(null, {
+        status: 302,
+        headers: { Location: url.href, 'Cache-Control': 'no-store' },
+      });
+    }
     try {
       if (url.pathname === '/health' || url.pathname === '/api/health') {
         return json({ ok: true, service: 'cinezero', database: Boolean(env.DB), storage: Boolean(env.VIDEO_BUCKET), time: new Date().toISOString() });
