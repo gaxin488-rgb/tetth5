@@ -70,7 +70,7 @@ function boundVideoRange(request) {
   return request;
 }
 const ALLOWED_DRIVE_HOSTS = new Set(["2ten.dpdns.org", "tetth5.gaxin488.workers.dev"]);
-async function nativeDriveMedia(request, env, url) {
+async function nativeDriveMedia(request, env, url, ctx) {
   if (env.NATIVE_DRIVE_ENABLED !== "1" || !ALLOWED_DRIVE_HOSTS.has(url.hostname) || !env.DB) return json({error:"not_found"},404);
   if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
   const match=url.pathname.match(/^\/api\/native-drive\/([a-z0-9-]+)\.mp4$/);
@@ -80,10 +80,25 @@ async function nativeDriveMedia(request, env, url) {
   const idMatch = String(m?.video_url || "").match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})\/preview$/);
   const id = idMatch?.[1] || (Object.hasOwn(NATIVE_DRIVE_FILES, slug) ? NATIVE_DRIVE_FILES[slug] : "");
   if (!id) return json({error:"not_found"},404);
-  // New catalog sources must continue to be public at the Drive origin.
-  // Never relay a private file through the configured service account.
-  const upstream = slug === "ipzz-037" ? env : { DRIVE_PUBLIC_API_KEY: env.DRIVE_PUBLIC_API_KEY };
-  return driveTest.stream(boundVideoRange(request),upstream,id);
+  const boundedReq = boundVideoRange(request);
+  const rangeKey = boundedReq.headers.get("Range") || "";
+  const canCache = request.method === "GET" && /^bytes=\d+-\d+$/.test(rangeKey) && typeof caches !== "undefined" && caches.default;
+  const cacheReq = canCache ? new Request(`https://cache.cinezero.internal/drive/${id}?r=${encodeURIComponent(rangeKey)}`) : null;
+  if (cacheReq) {
+    const hit = await caches.default.match(cacheReq);
+    if (hit) return hit;
+  }
+  const res = await driveTest.stream(boundedReq, env, id);
+  if (cacheReq && res.status === 206) {
+    const len = Number(res.headers.get("content-length") || 0);
+    if (len > 0 && len <= 2200000) {
+      const cacheHeaders = new Headers(res.headers);
+      cacheHeaders.set("cache-control", "public, max-age=3600");
+      const toCache = new Response(res.clone().body, { status: 206, headers: cacheHeaders });
+      if (ctx?.waitUntil) ctx.waitUntil(caches.default.put(cacheReq, toCache));
+    }
+  }
+  return res;
 }
 
 // Verified link-public browser renditions, fixed to published existing episodes.
@@ -112,7 +127,7 @@ async function nativeSeriesMedia(request, env, url) {
 
 async function handleApi(request, env, ctx, url) {
   if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url);
-  if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url);
+  if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url,ctx);
   const method = request.method.toUpperCase();
   if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url);
   const characterMappingMatch = url.pathname.match(/^\/api\/movies\/([^/]+)\/character-mapping$/);

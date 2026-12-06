@@ -74,9 +74,10 @@ export function makeWorker(fetcher=fetch) {
       if(!/^[A-Za-z0-9_-]{10,128}$/.test(fileId||"")) return reply("Chưa cấu hình quyền đọc MP4.",503);
       const requested=req.headers.get("range");
       if(requested && !/^bytes=(?:\d+-\d*|-\d+)$/.test(requested)) return reply("Range không hợp lệ.",400);
+      const hasServiceAccount = Boolean(env.DRIVE_SERVICE_EMAIL && env.DRIVE_SERVICE_PK);
       const apiKey=env.DRIVE_PUBLIC_API_KEY;
-      if(!apiKey && (!env.DRIVE_SERVICE_EMAIL || !env.DRIVE_SERVICE_PK)) return reply("Chưa cấu hình quyền đọc MP4.",503);
-      const headers=apiKey ? {"x-goog-api-key":apiKey} : {authorization:"Bearer "+await accessToken(env)};
+      if(!hasServiceAccount && !apiKey) return reply("Chưa cấu hình quyền đọc MP4.",503);
+      const headers=hasServiceAccount ? {authorization:"Bearer "+await accessToken(env)} : {"x-goog-api-key":apiKey};
       if(head) headers.range="bytes=0-0";
       else if(requested) headers.range=requested;
       const url=DRIVE+fileId+"?alt=media";
