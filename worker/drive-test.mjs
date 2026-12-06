@@ -68,7 +68,7 @@ export function makeWorker(fetcher=fetch) {
     const encode=x=>b64url(enc.encode(JSON.stringify(x)));
     const payload=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:env.DRIVE_SERVICE_EMAIL,scope:"https://www.googleapis.com/auth/drive.readonly",aud:GOOGLE_TOKEN,iat:now,exp:now+3600});
     const jwt=payload+"."+b64url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(payload))));
-    const token=await fetcher(GOOGLE_TOKEN,{method:"POST",redirect:"error",body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt})});
+    const token=await fetcher(GOOGLE_TOKEN,{method:"POST",redirect:"manual",body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt})});
     if(!token.ok) throw new Error("drive_token");
     const value=await token.json();
     if(typeof value.access_token!=="string" || !value.access_token || !Number.isFinite(value.expires_in)) throw new Error("drive_token");
