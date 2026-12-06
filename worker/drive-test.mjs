@@ -55,15 +55,20 @@ export function makeWorker(fetcher=fetch) {
     const now=Math.floor(Date.now()/1000);
     const cached=tokenCache.get(env);
     if (cached && cached.until>now+60) return cached.token;
-    const pk=String(env.DRIVE_SERVICE_PK || "")
-      .replace(/\\+n/g,"")
-      .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----/g,"")
-      .replace(/[^A-Za-z0-9+/=]/g,"");
-    const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(pk),x=>x.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+    let key;
+    try {
+      const pk=String(env.DRIVE_SERVICE_PK || "")
+        .replace(/\\+n/g,"")
+        .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----/g,"")
+        .replace(/[^A-Za-z0-9+/=]/g,"");
+      key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(pk),x=>x.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+    } catch {
+      throw new Error("pk_invalid");
+    }
     const encode=x=>b64url(enc.encode(JSON.stringify(x)));
     const payload=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:env.DRIVE_SERVICE_EMAIL,scope:"https://www.googleapis.com/auth/drive.readonly",aud:GOOGLE_TOKEN,iat:now,exp:now+3600});
     const jwt=payload+"."+b64url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(payload))));
-    const token=await fetcher(GOOGLE_TOKEN,{method:"POST",redirect:"error",body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt})});
+    const token=await fetcher(GOOGLE_TOKEN,{method:"POST",redirect:"error",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt}).toString()});
     if(!token.ok) throw new Error("drive_token");
     const value=await token.json();
     if(typeof value.access_token!=="string" || !value.access_token || !Number.isFinite(value.expires_in)) throw new Error("drive_token");
@@ -114,7 +119,7 @@ export function makeWorker(fetcher=fetch) {
       if(head) await result.body?.cancel().catch(()=>{});
       return reply(head?null:result.body,head?200:result.status,out);
     }catch(e) {
-      const reason=["redirect_invalid","redirect_host","drive_token"].includes(e.message) ? e.message : "fetch_error";
+      const reason=["redirect_invalid","redirect_host","drive_token","pk_invalid"].includes(e.message) ? e.message : "fetch_error";
       return reply("Không kết nối được nguồn phát.",502,{"x-cinezero-drive-error":reason});
     }
   }
