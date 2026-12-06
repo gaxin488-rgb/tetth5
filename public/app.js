@@ -61,6 +61,25 @@
   const existingViCaptions = Object.freeze({
     'ipzz-037': '/caps/ipzz-037.vi.vtt',
     'ipx-118': '/caps/ipx-118.vi.vtt',
+    'abp-984': '/caps/abp-984.vi.vtt',
+    'cawb-035': '/caps/cawb-035.vi.vtt',
+    'dldss-234': '/caps/dldss-234.vi.vtt',
+    'iptd-999': '/caps/iptd-999.vi.vtt',
+    'ipx-149': '/caps/ipx-149.vi.vtt',
+    'ipx-177': '/caps/ipx-177.vi.vtt',
+    'ipx-184': '/caps/ipx-184.vi.vtt',
+    'ipx-588': '/caps/ipx-588.vi.vtt',
+    'ipx-620': '/caps/ipx-620.vi.vtt',
+    'ipx-750': '/caps/ipx-750.vi.vtt',
+    'ipx-784': '/caps/ipx-784.vi.vtt',
+    'ipx-811': '/caps/ipx-811.vi.vtt',
+    'ipx-873': '/caps/ipx-873.vi.vtt',
+    'ipx-939': '/caps/ipx-939.vi.vtt',
+    'ipzz-003': '/caps/ipzz-003.vi.vtt',
+    'jur-897': '/caps/jur-897.vi.vtt',
+    'midv-592': '/caps/midv-592.vi.vtt',
+    'snis-557': '/caps/snis-557.vi.vtt',
+    'ssni-497': '/caps/ssni-497.vi.vtt',
     'ipx-328': '/caps/ipx-328.vi.vtt',
     'ipx-540': '/caps/ipx-540.vi.vtt',
     'ipx-633': '/caps/ipx-633.vi.vtt',
@@ -406,6 +425,7 @@
           <output class="native-clock">0:00 / 0:00</output>
         </div>
         <div class="native-controls-group native-controls-end">
+          ${track ? `<button class="native-icon" type="button" data-player="cc" aria-pressed="true" aria-label="Phụ đề tiếng Việt" title="Bật hoặc tắt phụ đề tiếng Việt">CC</button>` : ''}
           <details class="native-settings">
             <summary class="native-icon" aria-label="Cài đặt phát" title="Cài đặt phát"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.1 3.3h3.8l.6 2.4 2 .9 2.2-1.1 2 3.4-1.7 1.6v2.9l1.7 1.6-2 3.4-2.2-1.1-2 .9-.6 2.4h-3.8l-.6-2.4-2-.9-2.2 1.1-2-3.4 1.7-1.6v-2.9L3.3 8.9l2-3.4 2.2 1.1 2-.9Z"/><circle cx="12" cy="12" r="2.6"/></svg></summary>
             <div class="native-settings-panel"><label>Âm lượng <input class="native-volume" type="range" min="0" max="1" step=".05" value="1" aria-label="Âm lượng"></label><label>Tốc độ phát <select class="native-speed" aria-label="Tốc độ phát"><option value=".75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label></div>
