@@ -429,16 +429,28 @@
     const episodeLabel = selectedEpisode ? `Tập ${String(episodeNumber).padStart(2, '0')}` : '';
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
+    const telegramUrl = String(selectedEpisode?.telegram_url || m.telegram_url || '').trim();
     const directSeries = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1;
     const driveTest = directSeries;
     const drive = drivePreview(sourceUrl);
     const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && drive &&
       standaloneDriveTitles.has(slug);
-    const source = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
+    const driveSource = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
       : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : drive ? '' : sourceUrl);
+    const preferredServer = store.get('cinezero_preferred_server', 'drive');
+    let activeServer = preferredServer === 'telegram' && telegramUrl ? 'telegram'
+      : (driveSource ? 'drive' : (telegramUrl ? 'telegram' : 'drive'));
+    const source = activeServer === 'telegram' ? telegramUrl : driveSource;
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const nativeVideo = Boolean(source);
     const useStandalone = nativeVideo && typeof window.CineZeroNative?.connect === 'function';
+    const serverMenu = `<section class="watch-panel watch-server-panel" aria-label="Chọn nguồn phát">
+      <div class="watch-server-head"><h2>Chọn Server</h2><span id="serverStatus" class="watch-server-status">${activeServer === 'telegram' ? 'Đang phát: Server 2 · Telegram' : (driveSource ? 'Đang phát: Server 1 · Google Drive' : 'Chưa có nguồn phát trực tiếp')}</span></div>
+      <nav class="watch-servers" aria-label="Danh sách server">
+        <button type="button" class="watch-server-btn" data-server="drive" aria-pressed="${activeServer === 'drive'}" ${driveSource ? '' : 'disabled'}>Server 1 · Google Drive${driveSource ? '' : ' (Chưa có)'}</button>
+        <button type="button" class="watch-server-btn" data-server="telegram" aria-pressed="${activeServer === 'telegram'}" ${telegramUrl ? '' : 'disabled'}>Server 2 · Telegram${telegramUrl ? '' : ' (Chưa gắn)'}</button>
+      </nav>
+    </section>`;
     // Old links may carry a legacy Drive player override; there is no iframe mode.
     const cleanWatch = new URL(location.href);
     let cleanNeeded = false;
@@ -467,10 +479,37 @@
       </div></header>
       <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber)) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
+      ${serverMenu}
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
+    const serverStatus = document.querySelector('#serverStatus');
+    const serverButtons = [...document.querySelectorAll('[data-server]')];
     const video = document.querySelector('#videoPlayer');
+    serverButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.server;
+        const nextUrl = next === 'telegram' ? telegramUrl : driveSource;
+        if (!nextUrl || next === activeServer) return;
+        activeServer = next;
+        store.set('cinezero_preferred_server', next);
+        serverButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.server === activeServer)));
+        if (serverStatus) serverStatus.textContent = activeServer === 'telegram' ? 'Đang phát: Server 2 · Telegram' : 'Đang phát: Server 1 · Google Drive';
+        if (video) {
+          const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+          const wasPlaying = !video.paused;
+          const sourceEl = video.querySelector('source');
+          if (sourceEl) sourceEl.src = nextUrl;
+          video.src = nextUrl;
+          video.load();
+          video.addEventListener('loadedmetadata', () => {
+            if (resumeAt > 2 && resumeAt < video.duration - 5) video.currentTime = resumeAt;
+            if (wasPlaying) video.play().catch(() => {});
+          }, { once: true });
+        }
+        notify(activeServer === 'telegram' ? 'Đã chuyển sang Server 2 (Telegram)' : 'Đã chuyển sang Server 1 (Google Drive)');
+      });
+    });
     if (video) {
       const unavailable = document.querySelector('#videoUnavailable');
       const reportVideoError = () => { if (unavailable) unavailable.hidden = false; };

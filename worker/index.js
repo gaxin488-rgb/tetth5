@@ -510,8 +510,8 @@ async function resolveMovieId(env, body) {
 async function createMovie(request, env) {
   const b = normalizeMovie(await readJson(request));
   if (!b.title || !b.slug || !b.description) return json({ error: 'title, slug và description là bắt buộc' }, 400);
-  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured,b.tags
+  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,telegram_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags
   ).run();
   await syncGenres(env, Number(result.meta.last_row_id), b.genres);
   return json({ ok: true, id: result.meta.last_row_id }, 201);
@@ -519,8 +519,8 @@ async function createMovie(request, env) {
 
 async function updateMovie(request, env, id) {
   const b = normalizeMovie(await readJson(request));
-  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.featured,b.tags,id
+  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,telegram_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags,id
   ).run();
   await syncGenres(env, id, b.genres);
   return json({ ok: true });
@@ -645,7 +645,7 @@ function normalizeMovie(b) {
     type: b.type === 'series' ? 'series' : 'movie', description: String(b.description || '').trim().slice(0,5000), release_year: clampInt(b.release_year,1888,2200,2026),
     duration_minutes: clampInt(b.duration_minutes,1,10000,90), status: b.status === 'draft' ? 'draft' : 'published', quality: String(b.quality || 'HD').slice(0,30),
     age_rating: String(b.age_rating || 'T13').slice(0,20), country: String(b.country || 'Việt Nam').slice(0,100), poster_url: String(b.poster_url || '/assets/posters/hanh-trinh-sao-bang.svg').slice(0,1000),
-    backdrop_url: String(b.backdrop_url || '/assets/backdrops/hanh-trinh-sao-bang.svg').slice(0,1000), video_key: emptyNull(b.video_key), video_url: emptyNull(b.video_url),
+    backdrop_url: String(b.backdrop_url || '/assets/backdrops/hanh-trinh-sao-bang.svg').slice(0,1000), video_key: emptyNull(b.video_key), video_url: emptyNull(b.video_url), telegram_url: emptyNull(b.telegram_url),
     featured: b.featured ? 1 : 0, tags: String(b.tags || '').trim().slice(0,1000), genres: Array.isArray(b.genres) ? b.genres.map(x=>String(x).trim()).filter(Boolean) : []
   };
 }

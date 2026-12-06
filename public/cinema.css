@@ -205,3 +205,14 @@ body:has(#app > .detail-hero) > .site-header{display:none}
 .cinema-actor-section-head h2{margin:0;font-size:clamp(1.1rem,1.7vw,1.35rem);font-weight:800;letter-spacing:.01em;display:flex;align-items:center;gap:10px}
 .cinema-actor-section-head h2::before{content:"";width:4px;height:1.1em;border-radius:999px;background:var(--accent);flex:none}
 .cinema-actor-count{font-size:.82rem;font-weight:700;color:var(--muted);padding:4px 10px;border-radius:999px;background:#ffffff0d;white-space:nowrap}
+
+/* Dual-server switcher (Server 1 Google Drive / Server 2 Telegram) on watch page. */
+.watch-server-panel{display:grid;gap:12px}
+.watch-server-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.watch-server-head h2{margin:0;font-size:.98rem}
+.watch-server-status{font-size:.82rem;color:var(--muted)}
+.watch-servers{display:flex;flex-wrap:wrap;gap:10px}
+.watch-server-btn{min-height:40px;padding:8px 16px;border-radius:10px;border:1px solid #ffffff24;background:#191a1e;color:var(--text);font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;transition:border-color .16s,background .16s,color .16s}
+.watch-server-btn:hover:not(:disabled){border-color:#f5bb6199}
+.watch-server-btn[aria-pressed="true"]{background:var(--accent);color:#201607;border-color:var(--accent)}
+.watch-server-btn:disabled{opacity:.45;cursor:not-allowed}
