@@ -158,7 +158,7 @@
     const next = current.includes(slug) ? current.filter(x => x !== slug) : [...current, slug];
     store.set('cinezero_favorites', next);
     button?.classList.toggle('active', next.includes(slug));
-    if (button) { button.textContent = next.includes(slug) ? '♥' : '♡'; button.setAttribute('aria-pressed', String(next.includes(slug))); }
+    if (button) { button.innerHTML = czIcon('heart'); button.setAttribute('aria-pressed', String(next.includes(slug))); }
     notify(next.includes(slug) ? 'Đã thêm vào danh sách' : 'Đã xóa khỏi danh sách');
   }
 
@@ -167,13 +167,15 @@
   const searchKey = input => String(input || '').toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
   const lookup = (m, query) => searchKey([m.title, m.original_title, m.country, ...m.genres, ...m.tags].join(' ')).includes(searchKey(query));
 
+  const czIcon = name => '<svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ({"home":"<path d=\"m3 10 9-7 9 7v10H6a3 3 0 0 1-3-3Z\"/><path d=\"M9 20v-7h6v7\"/>","series":"<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"m8 2 4 4 4-4m-8 11 3 2-3 2z\"/>","movie":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><path d=\"M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4\"/>","heart":"<path d=\"M20.8 8.4c0 5-8.8 10-8.8 10s-8.8-5-8.8-10a4.8 4.8 0 0 1 8.8-2.5 4.8 4.8 0 0 1 8.8 2.5Z\"/>","search":"<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>","play":"<path d=\"m8 5 12 7-12 7z\" fill=\"currentColor\" stroke=\"none\"/>","right":"<path d=\"m9 5 7 7-7 7\"/>","close":"<path d=\"m6 6 12 12M18 6 6 18\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6m0-10h.01\"/>"}[name] || '') + '</svg>';
+
   function card(m) {
     const saved = isFavorite(m.slug);
     return `<article class="movie-card cinema-card">
       <div class="poster-wrap">
-        <a href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" fetchpriority="low"></a>
+        <a href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" fetchpriority="low"><span class="poster-play" aria-hidden="true">${czIcon("play")}</span></a>
         <span class="quality">${esc([m.age_rating === 'R18' ? 'R18' : '', m.quality || typeLabel(m)].filter(Boolean).join(' · '))}</span>
-        <button class="favorite-button ${saved ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Lưu ${esc(m.title)}" aria-pressed="${saved}">${saved ? '♥' : '♡'}</button>
+        <button class="favorite-button ${saved ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Lưu ${esc(m.title)}" aria-pressed="${saved}">${czIcon('heart')}</button>
       </div>
       <h3><a href="${filmHref(m)}">${esc(m.title)}</a></h3>
       <div class="card-meta"><span>${esc(m.release_year || '—')}</span><span aria-hidden="true">·</span><span>${esc(m.type === 'series' && m.episode_count ? `${m.episode_count} tập` : typeLabel(m))}</span></div>
@@ -194,8 +196,9 @@
 
   function home() {
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
+    if (!featured) { app.innerHTML = '<div class="cinema-container cinema-home"><div class="empty-state"><h2>Thư viện đang trống</h2><p>Nội dung sẽ xuất hiện tại đây khi được thêm vào.</p></div></div>'; return; }
     const recent = recentWatches();
-    const posters = [featured, ...movies.filter(m => m.slug !== featured.slug)].filter(m => m.poster_url);
+    const shelf = (label, type, items) => items.length ? `<section class="cinema-shelf"><header class="cinema-section-head"><h2>${label}</h2><a class="text-link" href="#browse/${type}">Xem tất cả ${czIcon('right')}</a></header><div class="cinema-shelf-track">${items.slice(0,18).map(card).join('')}</div></section>` : '';
     app.innerHTML = `<div class="cinema-home cinema-container">
       <section class="cinema-feature" aria-labelledby="cinemaFeatured">
         <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
@@ -204,12 +207,13 @@
           <h1 id="cinemaFeatured">${esc(featured.title)}</h1>
           <div class="cinema-facts"><span>${esc(typeLabel(featured))}</span>${featured.release_year ? `<span>${esc(featured.release_year)}</span>`:''}${featured.quality ? `<span class="cinema-quality">${esc(featured.quality)}</span>`:''}</div>
           <p>${esc(featured.description)}</p>
-          <div class="hero-actions"><a class="button primary" href="${watchHref(featured)}"><span class="cinema-play" aria-hidden="true"></span> Xem phim</a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
+          <div class="hero-actions"><a class="button primary" href="${watchHref(featured)}">${czIcon("play")} Xem phim</a><a class="button secondary" href="${filmHref(featured)}">${czIcon("info")} Chi tiết</a></div>
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
       </section>
-      ${posters.length ? `<div class="cinema-poster-below">${posters.map(card).join('')}</div>` : ''}
-      ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
+      ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span>${czIcon("play")}</a>`).join('')}</div></section>`:''}
+      ${shelf('Phim bộ', 'series', movies.filter(m => m.type === 'series'))}
+      ${shelf('Phim lẻ', 'movie', movies.filter(m => m.type === 'movie'))}
     </div>`;
     bindCards();
   }
@@ -316,10 +320,10 @@
     app.innerHTML = `<section class="detail-hero" style="background-image:url('${esc(m.backdrop_url)}')"><div class="detail-layout">
       <img class="detail-poster" src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}"><div class="detail-info"><span class="eyebrow">${m.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><h1>${esc(m.title)}</h1><div class="original">${esc(m.original_title || '')}</div>
       <div class="meta"><span>${esc(m.release_year)}</span><span class="pill">${esc(m.age_rating)}</span><span class="pill">${esc(m.quality)}</span><span>${esc(meta(m))}</span></div>
-      <p class="description">${esc(m.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(m)}">▶ Xem ngay</a><button class="button secondary" id="detailFavorite">${isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'}</button></div></div></div></section>
+      <p class="description">${esc(m.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(m)}">${czIcon("play")} Xem ngay</a><button class="button secondary" id="detailFavorite" aria-pressed="${isFavorite(m.slug)}">${czIcon('heart')} ${isFavorite(m.slug)?'Đã lưu':'Thêm vào danh sách'}</button></div></div></div></section>
       <section class="detail-body"><div class="section-head"><div><h2>Thông tin phim</h2><p>Thể loại, thời lượng và thông tin phát hành.</p></div></div><div class="facts">
       <div class="fact"><span>Thể loại</span>${esc(m.genres.join(', '))}</div>${m.tags?.length ? `<div class="fact"><span>Từ khóa</span>${esc(m.tags.join(', '))}</div>` : ''}<div class="fact"><span>Quốc gia</span>${esc(m.country || 'Đang cập nhật')}</div><div class="fact"><span>Thời lượng</span>${esc(runtime(m))}</div><div class="fact"><span>Trạng thái</span>${esc(displayStatus(m))}</div></div></section>`;
-    document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.textContent = isFavorite(m.slug)?'♥ Đã lưu':'♡ Thêm vào danh sách'; });
+    document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.innerHTML = czIcon('heart') + (isFavorite(m.slug)?' Đã lưu':' Thêm vào danh sách'); e.currentTarget.setAttribute('aria-pressed',String(isFavorite(m.slug))); });
   }
 
   async function loadMovieDetails(slug) {
@@ -605,7 +609,7 @@
     if (name === 'home') home(); else if (name === 'browse') browse(value || 'all'); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
   }
 
-  function closePanels() { searchPanel.hidden = true; }
+  function closePanels() { searchPanel.hidden = true; document.querySelector("#searchToggle").setAttribute("aria-expanded","false"); }
   function updateSuggestions() {
     const q = searchInput.value.trim().toLocaleLowerCase('vi');
     if (!q) { suggestions.innerHTML = ''; return; }
@@ -613,8 +617,9 @@
     suggestions.innerHTML = list.map(m => `<a class="suggestion" href="#movie/${encodeURIComponent(m.slug)}"><img src="${esc(m.poster_url)}" alt=""><span><b>${esc(m.title)}</b><small>${esc(meta(m))}</small></span></a>`).join('') || '<div class="suggestion">Không có gợi ý phù hợp</div>';
   }
 
-  document.querySelector('#searchToggle').addEventListener('click', () => { searchPanel.hidden=!searchPanel.hidden; if(!searchPanel.hidden) searchInput.focus(); });
-  document.querySelector('#searchClose').addEventListener('click', closePanels);
+  document.querySelector('#searchToggle').addEventListener('click', () => { searchPanel.hidden=!searchPanel.hidden; document.querySelector('#searchToggle').setAttribute('aria-expanded',String(!searchPanel.hidden)); if(!searchPanel.hidden) searchInput.focus(); });
+  document.querySelector('#searchClose').addEventListener('click', () => { closePanels(); document.querySelector('#searchToggle').focus(); });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape' && !searchPanel.hidden) { closePanels(); document.querySelector('#searchToggle').focus(); } });
   document.querySelector('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q=searchInput.value.trim(); if(q) location.hash=`search/${encodeURIComponent(q)}`; });
   searchInput.addEventListener('input', updateSuggestions);
   window.addEventListener('scroll', () => document.querySelector('#siteHeader').classList.toggle('scrolled', scrollY > 30), {passive:true});
