@@ -13,6 +13,25 @@ export default {
         if (url.hostname !== '2ten.dpdns.org') return new Response(null, {status:404,headers:{'cache-control':'no-store'}});
         return driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
       }
+      const lowerPath = url.pathname.toLowerCase();
+      if (lowerPath === '/admin' || lowerPath === '/admin/' || lowerPath === '/admin.html' || lowerPath === '/admin.js') {
+        return new Response(null, { status: 404, headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+      }
+      const adminPath = String(env.ADMIN_PATH || '').trim().replace(/^\/+|\/+$/g, '');
+      if (adminPath && /^[a-zA-Z0-9_-]{8,}$/.test(adminPath)) {
+        if (url.pathname === `/${adminPath}` || url.pathname === `/${adminPath}/`) {
+          const assetRes = await env.ASSETS.fetch(new Request(new URL('/admin.html', url), request));
+          const html = (await assetRes.text()).replace('src="./admin.js"', `src="/${adminPath}.js"`);
+          return new Response(html, { status: assetRes.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+        }
+        if (url.pathname === `/${adminPath}.js`) {
+          const assetRes = await env.ASSETS.fetch(new Request(new URL('/admin.js', url), request));
+          const headers = new Headers(assetRes.headers);
+          headers.set('cache-control', 'no-store');
+          headers.set('x-robots-tag', 'noindex');
+          return new Response(assetRes.body, { status: assetRes.status, headers });
+        }
+      }
       if (url.pathname.startsWith('/media/')) return serveMedia(request, env, url.pathname.slice(7));
       if (url.pathname.startsWith('/api/')) return handleApi(request, env, ctx, url);
       return env.ASSETS.fetch(request);

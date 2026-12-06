@@ -64,3 +64,23 @@ test('watch enables at most one external subtitle and starts disabled', async()=
  select.value='1';select.change();assert.equal(nodes.length,1);assert.equal(nodes[0].srclang,'en');
  select.value='off';select.change();assert.equal(nodes.length,0);
 });
+test('public /admin paths return 404 and optional ADMIN_PATH serves admin panel', async()=>{
+ const env={
+  ADMIN_PATH:'cz-panel-test99',
+  ASSETS:{fetch:async req=>{
+   const p=new URL(req.url).pathname;
+   if(p==='/admin.html') return new Response('<script src="./admin.js" defer></script>',{headers:{'content-type':'text/html'}});
+   if(p==='/admin.js') return new Response('console.log("admin");',{headers:{'content-type':'application/javascript'}});
+   return new Response('ok');
+  }}
+ };
+ for (const blocked of ['/admin','/admin/','/admin.html','/admin.js','/ADMIN']) {
+  assert.equal((await call(blocked,env)).status,404);
+ }
+ const page=await call('/cz-panel-test99',env);
+ assert.equal(page.status,200);
+ assert.match(await page.text(),/src="\/cz-panel-test99\.js"/);
+ const js=await call('/cz-panel-test99.js',env);
+ assert.equal(js.status,200);
+ assert.match(await js.text(),/admin/);
+});
