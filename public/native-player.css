@@ -110,3 +110,8 @@
 @media(max-width:560px){.native-controls{padding:8px 5px 4px}.native-player .native-icon{width:36px;min-width:36px;height:40px;min-height:40px}.native-icon svg{width:20px;height:20px}.native-clock{font-size:10px}.native-volume-group:hover .native-volume,.native-volume-group:focus-within .native-volume{width:0;opacity:0;margin:0}.native-player{--overlay-clearance:58px}.native-controls-row{gap:1px}}
 @media(max-width:360px){.native-player .native-icon{width:32px;min-width:32px}.native-clock{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.native-volume,.native-seek{transition:none}}
+
+/* A collapsed range input can still overlap the mute button's touch target. */
+.native-volume-group .native-volume{min-width:0;padding:0;pointer-events:none}
+.native-volume-group:hover .native-volume,.native-volume-group:focus-within .native-volume{pointer-events:auto}
+@media(max-width:560px),(pointer:coarse){.native-volume-group .native-volume{display:none}}
