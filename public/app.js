@@ -107,7 +107,7 @@
     'snis-539': '/caps/snis-539.vi.114ef734d1.vtt',
     'adn-187': '/caps/adn-187.vi.bd75b977d5.vtt',
     'adn-807': '/caps/adn-807.vi.e650da5736.vtt',
-    'cawd-931': '/caps/cawd-931.vi.8b23b8eefe.vtt',
+    'cawd-931': '/caps/cawd-931.vi.e3ca5c897a.vtt',
     'jur-857': '/caps/jur-857.vi.9232d89473.vtt',
     'mide-307': '/caps/mide-307.vi.671ad31fc5.vtt',
     'midv-530': '/caps/midv-530.vi.20f3f503b6.vtt',
@@ -115,7 +115,7 @@
     'mikr-096': '/caps/mikr-096.vi.208c9fbef0.vtt',
     'mikr-130': '/caps/mikr-130.vi.746555d137.vtt',
     'snis-488': '/caps/snis-488.vi.6439a9bb94.vtt',
-    'snis-872': '/caps/snis-872.vi.fee0da811d.vtt',
+    'snis-872': '/caps/snis-872.vi.00a3fe98f2.vtt',
     'snos-424': '/caps/snos-424.vi.30b7d2e6f1.vtt',
     'ssni-865': '/caps/ssni-865.vi.18c391d3cb.vtt',
     'stars-896': '/caps/stars-896.vi.613fafad5a.vtt'
