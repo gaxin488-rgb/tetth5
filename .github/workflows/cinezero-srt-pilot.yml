@@ -29,51 +29,59 @@ jobs:
           [[ "$DRIVE_FILE_ID" =~ ^[A-Za-z0-9_-]{20,100}$ && "$DRIVE_FILE_MD5" =~ ^[a-f0-9]{32}$ ]]
           python3 -m venv "$RUNNER_TEMP/srt-venv"
           source "$RUNNER_TEMP/srt-venv/bin/activate"
-          python -m pip -q install 'faster-whisper==1.2.1' 'gdown==5.2.0'
+          python -m pip -q install 'faster-whisper==1.2.1' 'requests==2.32.5'
           cd "$RUNNER_TEMP"
           python - <<'PY'
-          import gdown,os,hashlib,sys
+          import os,hashlib,sys,re
           from pathlib import Path
           import requests
 
           ident=os.environ['DRIVE_FILE_ID']
           expected=os.environ['DRIVE_FILE_MD5']
+          if hashlib.sha256(ident.encode()).hexdigest()!='64b97c9979219b86f2b3b777921cba95c84d76e101b6b2a019b2af3132a8e562':
+              sys.exit('The configured source identifier does not match the pilot input.')
+          print('Pilot input identifier verified.',flush=True)
           output=Path('source.mp3')
-
-          def verified():
-              if not output.is_file():
-                  return False
-              with output.open('rb') as stream:
-                  return hashlib.file_digest(stream,'md5').hexdigest()==expected
-
+          limit=300*1024*1024
+          step=16*1024*1024
+          total=140088969
+          accepted={'audio/mpeg','audio/mp3','application/octet-stream','binary/octet-stream','application/mp3'}
           try:
-              gdown.download(id=ident,output=str(output),quiet=True)
-          except Exception as exc:
-              print('Drive client returned:',type(exc).__name__,flush=True)
-          if not verified():
-              if output.is_file():
-                  print('Drive client returned a file that did not match the expected checksum.',flush=True)
-                  output.unlink()
-              try:
-                  with requests.get('https://drive.usercontent.google.com/download',
-                                    params={'id':ident,'export':'download','confirm':'t'},
-                                    stream=True,timeout=(12,55)) as response:
-                      print('Official Drive download HTTP:',response.status_code,flush=True)
-                      mime=response.headers.get('Content-Type','').lower().split(';')[0]
-                      response.raise_for_status()
-                      if mime not in {'audio/mpeg','audio/mp3','application/octet-stream','binary/octet-stream'}:
-                          sys.exit('Drive returned a web page rather than the source audio.')
-                      with output.open('wb') as stream:
+              with requests.Session() as client, output.open('wb') as stream:
+                  for start in range(0,total,step):
+                      end=min(start+step,total)-1
+                      with client.get('https://drive.usercontent.google.com/download',
+                                      params={'id':ident,'export':'download','confirm':'t'},
+                                      headers={'Range':f'bytes={start}-{end}','Accept-Encoding':'identity'},
+                                      stream=True,timeout=(15,55)) as response:
+                          mime=response.headers.get('Content-Type','').lower().split(';')[0]
+                          if response.status_code not in {200,206} or mime not in accepted:
+                              sys.exit(f'Drive did not serve authorized MP3 bytes (HTTP {response.status_code}).')
+                          if response.status_code==206:
+                              if response.headers.get('Content-Range')!=f'bytes {start}-{end}/{total}':
+                                  sys.exit('Drive returned a mismatched byte range.')
+                              need=end-start+1
+                          elif start==0 and response.headers.get('Content-Length')==str(total):
+                              need=total
+                          else:
+                              sys.exit('Drive ignored the requested range.')
                           written=0
-                          for chunk in response.iter_content(1024*1024):
-                              written+=len(chunk)
-                              if written>300*1024*1024:
-                                  sys.exit('Drive input exceeded the expected audio size.')
-                              stream.write(chunk)
-              except requests.RequestException as exc:
-                  sys.exit('Official Drive download failed: '+type(exc).__name__)
-          if not verified():
-              sys.exit('Drive audio did not match the configured checksum; no subtitles generated.')
+                          for data in response.iter_content(1024*1024):
+                              written+=len(data)
+                              if written>need or stream.tell()+len(data)>limit:
+                                  sys.exit('Drive sent more bytes than requested.')
+                              stream.write(data)
+                          if written!=need:
+                              sys.exit('Drive ended the download before sending the requested bytes.')
+                          if need==total:
+                              break
+          except requests.RequestException as exc:
+              sys.exit('Drive request failed: '+type(exc).__name__)
+          if output.stat().st_size!=total:
+              sys.exit('Drive source audio size mismatch.')
+          with output.open('rb') as stream:
+              if hashlib.file_digest(stream,'md5').hexdigest()!=expected:
+                  sys.exit('Drive audio did not match the configured checksum; no subtitles generated.')
           print('Source audio checksum verified.',flush=True)
           PY
           python - <<'PY'
