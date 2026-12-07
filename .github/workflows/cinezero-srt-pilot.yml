@@ -33,17 +33,48 @@ jobs:
           cd "$RUNNER_TEMP"
           python - <<'PY'
           import gdown,os,hashlib,sys
+          from pathlib import Path
+          import requests
+
+          ident=os.environ['DRIVE_FILE_ID']
+          expected=os.environ['DRIVE_FILE_MD5']
+          output=Path('source.mp3')
+
+          def verified():
+              if not output.is_file():
+                  return False
+              with output.open('rb') as stream:
+                  return hashlib.file_digest(stream,'md5').hexdigest()==expected
+
           try:
-              path=gdown.download(id=os.environ['DRIVE_FILE_ID'],output='source.mp3',quiet=True)
-              if not path:
-                  raise ValueError()
-              with open(path,'rb') as f:
-                  checksum=hashlib.file_digest(f,'md5').hexdigest()
-              if checksum!=os.environ['DRIVE_FILE_MD5']:
-                  raise ValueError()
-          except Exception:
-              sys.exit('The authorized Drive input could not be downloaded and verified.')
-          print('Source audio checksum verified.')
+              gdown.download(id=ident,output=str(output),quiet=True)
+          except Exception as exc:
+              print('Drive client returned:',type(exc).__name__,flush=True)
+          if not verified():
+              if output.is_file():
+                  print('Drive client returned a file that did not match the expected checksum.',flush=True)
+                  output.unlink()
+              try:
+                  with requests.get('https://drive.usercontent.google.com/download',
+                                    params={'id':ident,'export':'download','confirm':'t'},
+                                    stream=True,timeout=(12,55)) as response:
+                      print('Official Drive download HTTP:',response.status_code,flush=True)
+                      mime=response.headers.get('Content-Type','').lower().split(';')[0]
+                      response.raise_for_status()
+                      if mime not in {'audio/mpeg','audio/mp3','application/octet-stream','binary/octet-stream'}:
+                          sys.exit('Drive returned a web page rather than the source audio.')
+                      with output.open('wb') as stream:
+                          written=0
+                          for chunk in response.iter_content(1024*1024):
+                              written+=len(chunk)
+                              if written>300*1024*1024:
+                                  sys.exit('Drive input exceeded the expected audio size.')
+                              stream.write(chunk)
+              except requests.RequestException as exc:
+                  sys.exit('Official Drive download failed: '+type(exc).__name__)
+          if not verified():
+              sys.exit('Drive audio did not match the configured checksum; no subtitles generated.')
+          print('Source audio checksum verified.',flush=True)
           PY
           python - <<'PY'
           import json,os,math,unicodedata,sys
