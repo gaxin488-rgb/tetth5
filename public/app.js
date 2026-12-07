@@ -126,7 +126,32 @@
     'midv-400': '/caps/midv-400.vi.7fbaa0025f.vtt',
     'midv-850': '/caps/midv-850.vi.92230e898b.vtt',
     'midv-999': '/caps/midv-999.vi.42ba05d440.vtt',
-    'snis-776': '/caps/snis-776.vi.5d770e6efc.vtt'
+    'snis-776': '/caps/snis-776.vi.5d770e6efc.vtt',
+    'mida-823': '/caps/mida-823.vi.533b6f466c.vtt',
+    'midv-057': '/caps/midv-057.vi.32d1496fb1.vtt',
+    'sone-308': '/caps/sone-308.vi.67ad59404f.vtt',
+    'stars-947': '/caps/stars-947.vi.1dabe1f53d.vtt',
+    'ebod-531': '/caps/ebod-531.vi.bd3911cfb5.vtt',
+    'ipx-528': '/caps/ipx-528.vi.67ff79ef56.vtt',
+    'ipx-776': '/caps/ipx-776.vi.ed86cf4b58.vtt',
+    'ipz-127': '/caps/ipz-127.vi.af46a7edf4.vtt',
+    'miab-317': '/caps/miab-317.vi.5bf93eb2a9.vtt',
+    'midv-786': '/caps/midv-786.vi.a294e6d958.vtt',
+    'mikr-031': '/caps/mikr-031.vi.64f259dac2.vtt',
+    'snos-334': '/caps/snos-334.vi.5cb8323638.vtt',
+    'ssis-158': '/caps/ssis-158.vi.e0aef47655.vtt',
+    'ssis-586': '/caps/ssis-586.vi.6cdc715427.vtt',
+    'sspd-157': '/caps/sspd-157.vi.3e2e130304.vtt',
+    'stars-804': '/caps/stars-804.vi.171146adb8.vtt',
+    'start-135': '/caps/start-135.vi.20e2d5026a.vtt',
+    'ipx-493': '/caps/ipx-493.vi.d11af49b2a.vtt',
+    'ipx-867': '/caps/ipx-867.vi.1ffa3ed0ae.vtt',
+    'midv-140': '/caps/midv-140.vi.ad4e10ba92.vtt',
+    'pred-483': '/caps/pred-483.vi.258d8816d8.vtt',
+    'shkd-744': '/caps/shkd-744.vi.8f2a47a091.vtt',
+    'sone-705': '/caps/sone-705.vi.325a67cb94.vtt',
+    'sone-948': '/caps/sone-948.vi.36e40d3a1a.vtt',
+    'start-415': '/caps/start-415.vi.8cda8663d4.vtt'
   });
   function vietnameseTrack(slug, episodeNumber) {
     if (slug === 'yosuga-no-sora' && Number.isInteger(episodeNumber) && episodeNumber >= 2 && episodeNumber <= 12) {
