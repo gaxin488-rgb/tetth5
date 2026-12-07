@@ -1,0 +1,59 @@
+name: Transcribe Drive MP3 to JA SRT (Groq)
+
+on:
+  workflow_dispatch:
+    inputs:
+      only_codes:
+        description: "Leave blank for all 14 movies, or comma-separated codes (e.g. ADN-187,JUR-857)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  transcribe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install -q requests google-auth
+
+      - name: Run Groq Whisper transcription for Drive folders
+        env:
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+        run: python scripts/groq_drive_transcribe.py
+
+      - name: Upload generated SRTs as artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: groq-ja-srt-batch
+          path: subtitles/ja-groq/*.ja.srt
+          if-no-files-found: ignore
+
+      - name: Commit generated SRT files to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add subtitles/ja-groq/*.ja.srt || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Add Groq Whisper Japanese SRTs for Drive batch"
+            git pull --rebase origin main
+            git push origin main
+          else
+            echo "No new SRT files to commit."
+          fi
