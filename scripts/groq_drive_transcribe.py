@@ -34,6 +34,23 @@ DEFAULT_TARGETS = [
     ("MIDV-850", "1dWSy1XDBcrEElKLn1PHu1vl1Kkv-mK7R"),
     ("MIDV-999", "1oBX2gYQKPd9jkFHTcEi5BOOdgPZz4_rC"),
     ("SNIS-776", "1-9KdzhmN5qmw6kG0unZcP3UUt07PsTk-"),
+    ("MIDA-823", "19qBqi1xfw7NuNrEvIMvegxfIkruuxjxT"),
+    ("MIDV-057", "1Miv_N5xGvgBftxoTCVYfFTb2GS3XaCCj"),
+    ("SONE-308", "1L0apFk1zM4pbcW5HZ-Jz50DOoIrgI9OX"),
+    ("STARS-947", "16U4ekK1KOL8x760gno06tci1WNZxHmIP"),
+    ("EBOD-531", "1BSX2QpxlIvvLxcxtulugJduVeUnqzIgS"),
+    ("IPX-528", "1qas1EUDQEo4ojXutGy2V-mir_W5fX3wc"),
+    ("IPX-776", "1Czm_HXVAGPl_6-Ylz2f7yVH2rE0lj6m0"),
+    ("IPZ-127", "13nlcKbf57DNIHpkxLIa_Fsjfj2lmNXSG"),
+    ("MIAB-317", "1AxXe6gBpUTBJwfVcQYL_dmAiyPCaC-bh"),
+    ("MIDV-786", "1F0rS1XuCHJf_5yYr0SYYlnFdlgz1tpqx"),
+    ("MIKR-031", "1Lx931q2CgfyBPcjxB2_n3XcSFzTByAbS"),
+    ("SNOS-334", "1GAEDspQn-6DtWjRRP9dYX2ep6DYMe8TH"),
+    ("SSIS-158", "1x62-f2KBQWMceU7OA2jQjVO4apFnQY66"),
+    ("SSIS-586", "1QYsKbmjuh8zgD5F_WdqI8ugPv1gbj9TN"),
+    ("SSPD-157", "1YhGxEc7xjjk9_f_HwR1CIC-GTTkAbDfH"),
+    ("STARS-804", "13Svl-pVguG7m9Ll55KZznOfgcB_jWQsh"),
+    ("START-135", "1HmsZFpDTJzIQ5C9vZl_ikn7NT7YILzlH"),
 ]
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
