@@ -118,7 +118,15 @@
     'snis-872': '/caps/snis-872.vi.ee9a614455.vtt',
     'snos-424': '/caps/snos-424.vi.30b7d2e6f1.vtt',
     'ssni-865': '/caps/ssni-865.vi.18c391d3cb.vtt',
-    'stars-896': '/caps/stars-896.vi.613fafad5a.vtt'
+    'stars-896': '/caps/stars-896.vi.613fafad5a.vtt',
+    'abf-017': '/caps/abf-017.vi.48ded86c41.vtt',
+    'atid-327': '/caps/atid-327.vi.6ae472be69.vtt',
+    'ipx-534': '/caps/ipx-534.vi.3df1feec1e.vtt',
+    'mida-278': '/caps/mida-278.vi.c39adbc63e.vtt',
+    'midv-400': '/caps/midv-400.vi.7fbaa0025f.vtt',
+    'midv-850': '/caps/midv-850.vi.92230e898b.vtt',
+    'midv-999': '/caps/midv-999.vi.42ba05d440.vtt',
+    'snis-776': '/caps/snis-776.vi.5d770e6efc.vtt'
   });
   function vietnameseTrack(slug, episodeNumber) {
     if (slug === 'yosuga-no-sora' && Number.isInteger(episodeNumber) && episodeNumber >= 2 && episodeNumber <= 12) {
