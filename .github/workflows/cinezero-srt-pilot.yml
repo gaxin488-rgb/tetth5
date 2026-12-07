@@ -1,0 +1,126 @@
+name: CineZero SRT pilot
+on:
+  push:
+    branches: [srt-actions-pilot]
+    paths: ['.github/workflows/cinezero-srt-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: cinezero-srt-pilot
+  cancel-in-progress: false
+jobs:
+  srt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Generate and validate Japanese SRT
+        env:
+          DRIVE_FILE_ID: ${{ secrets.CINEZERO_SRT_SOURCE_ID }}
+          DRIVE_FILE_MD5: ${{ secrets.CINEZERO_SRT_SOURCE_MD5 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ ! "$DRIVE_FILE_ID" && ! "$DRIVE_FILE_MD5" ]]; then
+            echo 'Runner smoke check only. No private input is configured.'
+            python3 --version
+            openssl version
+            exit 0
+          fi
+          [[ "$DRIVE_FILE_ID" =~ ^[A-Za-z0-9_-]{20,100}$ && "$DRIVE_FILE_MD5" =~ ^[a-f0-9]{32}$ ]]
+          python3 -m venv "$RUNNER_TEMP/srt-venv"
+          source "$RUNNER_TEMP/srt-venv/bin/activate"
+          python -m pip -q install 'faster-whisper==1.2.1' 'gdown==5.2.0'
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import gdown,os,hashlib,sys
+          try:
+              path=gdown.download(id=os.environ['DRIVE_FILE_ID'],output='source.mp3',quiet=True)
+              if not path:
+                  raise ValueError()
+              with open(path,'rb') as f:
+                  checksum=hashlib.file_digest(f,'md5').hexdigest()
+              if checksum!=os.environ['DRIVE_FILE_MD5']:
+                  raise ValueError()
+          except Exception:
+              sys.exit('The authorized Drive input could not be downloaded and verified.')
+          print('Source audio checksum verified.')
+          PY
+          python - <<'PY'
+          import json,os,math,unicodedata,sys
+          from pathlib import Path
+          import av
+          from faster_whisper import WhisperModel
+          try:
+              with av.open('source.mp3') as f:
+                  duration=f.duration/av.time_base
+              assert 60<duration<14000
+          except Exception:
+              sys.exit('The verified input is not valid audio of supported length.')
+          def stamp(t):
+              q,ms=divmod(t,1000); q,s=divmod(q,60); h,m=divmod(q,60)
+              return f'{h:02}:{m:02}:{s:02},{ms:03}'
+          def norm(s):
+              return ''.join(unicodedata.normalize('NFKC',s).split())
+          model=WhisperModel('turbo',device='cpu',compute_type='int8',cpu_threads=4,num_workers=1)
+          segments,_=model.transcribe('source.mp3',language='ja',beam_size=3,condition_on_previous_text=False,vad_filter=True,log_progress=False)
+          rows=[]
+          prev_a=-1
+          maximum=round(duration*1000)
+          for item in segments:
+              line=' '.join(item.text.split())
+              a=max(0,round(item.start*1000),prev_a)
+              b=min(maximum,round(item.end*1000))
+              if line and b>a:
+                  rows.append((a,b,line))
+                  prev_a=a
+                  if len(rows)%100==0:
+                      print(f'{len(rows)} cues transcribed',flush=True)
+          kept=[]
+          for index,(a,b,line) in enumerate(rows):
+              if index and a-rows[index-1][1]<=1500 and norm(line)==norm(rows[index-1][2]):
+                  continue
+              kept.append((a,b,line))
+          assert kept and all(0<=a<b<=maximum for a,b,_ in kept)
+          Path('subtitle.ja.srt').write_text(''.join(f'{i}\n{stamp(a)} --> {stamp(b)}\n{line}\n\n' for i,(a,b,line) in enumerate(kept,1)),encoding='utf-8')
+          Path('qa.json').write_text(json.dumps(dict(raw=len(rows),kept=len(kept),removed=len(rows)-len(kept),duration=duration,last_end=kept[-1][1]/1000,source_md5=os.environ['DRIVE_FILE_MD5'])),encoding='utf-8')
+          print(f'Validated {len(kept)} cues, {len(rows)-len(kept)} adjacent duplicates removed.')
+          PY
+          cat > recipient.pem <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEMTCCApmgAwIBAgIUAeXTC65FB0Xg2FBzlwV0HuVcNbYwDQYJKoZIhvcNAQEL
+          BQAwKDEmMCQGA1UEAwwdQ2luZVplcm8gU1JUIG91dHB1dCByZWNpcGllbnQwHhcN
+          MjYxMjA3MDAwNDQ1WhcNMjcwMTIxMDAwNDQ1WjAoMSYwJAYDVQQDDB1DaW5lWmVy
+          byBTUlQgb3V0cHV0IHJlY2lwaWVudDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAJ60KW/lGR8ky9MGZIGH52zxfpk5aB/vnB8HAaApToVeuWE9IqCOfWw7
+          1BicfksA9okIv31KjBb5kgq6ArE3HGHo5AtbWZ+ydsfZ1ObLNdzbsJ05jn8e/8Qc
+          ZgA1h113YZPNUe7mI8lELBu9G7sPDb5+YzVE3lzSdg52fLhaFJhcGTsoR55nQXaJ
+          6xzmZg8yurTNFcwNr5n/w9R8MhrUuDMn4aYafu7qCoxxfy7xeXjt5KKpNHm3kGxr
+          L+v7d/0OAano9PmJemPhjR3Xpu7EZCL0plMcA2P37FHrk5JUFBPEYxuedK5KwONP
+          Bdf1000DCo9YSxgMy0AT65VJV0LKpLgu3DHl1pKow2jwRRxUWSShUAVL86OYoCiq
+          JCOPJiuAoIaP7dwlmtIqa8GW6qIhI/GGoPFp8+jGekhwYd8H16d76y6gVYoYFhST
+          Hp1Br2RsRWlM7qxXtcbna+pWc7Ba92bTLl/QDAHnxjaprQyZC5YWbM1nPVmRnA+R
+          HQnbx7ORmwIDAQABo1MwUTAdBgNVHQ4EFgQU/9dYhQrtVOk2Iqyahe8qLc2XOmow
+          HwYDVR0jBBgwFoAU/9dYhQrtVOk2Iqyahe8qLc2XOmowDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEARleqMzHAtuUJzFS2oPfGlC/CWXBQ9aD+k3qy
+          WfgkFjBdzPXgeM7xY6u5PzsdB5pJAnOtlOFEYHr3dVvz7nuHEDBxxNI+FliChUAP
+          +ftNg86g1x0yDqJ3XcKe16MiQJGcaQtVT/jNjSEane049pTyJ9TbXywqlovaRobs
+          8Ob2MM+7qNWYkEB9ygc+mo0MEMkWH6uayNdP6/Jj76wNRTTj2/XvZv7KvaWNy44W
+          x1qBGVKe2RM/i7XBcSWuyl00rrHBTre7BZqEeUku4kftBpqoJZAublAxfnB1o2W7
+          s7p8XyHSt4ETBHZKOJVbZdvztty05rwnXLsdI3LGGL65iLbjUIT/SmQLZeQV5mZy
+          vtqvGjX1MnUmvRt/BwXzF8dsTUtB3JDeOvf9RgkkTmUZ/mf07IgvBgxDPrS1hJ4A
+          dfK10v9MtsZlRi+zyD8WPNpnm/M1IH6svKM8M1Jy/IeY1ZGgrqUZ0Ad1KO7IcH9f
+          PcCM3FAq4kQXKsgxlhMA2hE7wdSW
+          -----END CERTIFICATE-----
+          CERT
+          tar -cf private-result.tar subtitle.ja.srt qa.json
+          mkdir -p "$GITHUB_WORKSPACE/cinezero-encrypted"
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in private-result.tar -out "$GITHUB_WORKSPACE/cinezero-encrypted/result.cms" recipient.pem
+          rm -f source.mp3 subtitle.ja.srt qa.json private-result.tar
+      - name: Upload encrypted result
+        if: ${{ hashFiles('cinezero-encrypted/result.cms') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cinezero-srt-encrypted
+          path: cinezero-encrypted/result.cms
+          retention-days: 2
+          if-no-files-found: error
