@@ -59,6 +59,12 @@ DEFAULT_TARGETS = [
     ("SONE-705", "1IXQs-n3azM948Yn6-J0JhhbwlR5hQJ6C"),
     ("SONE-948", "1KjKa8i3myT44lTnpzwc-ei9evQjJPqo9"),
     ("START-415", "1H9Tnisx7PgcuNUvfBUQ2e1DaC6duhwyt"),
+    ("SSIS-352", "1niztq9ivO7_1fHSui_XcnWyvQFlRUwOq"),
+    ("SNIS-645", "18dxKt6S8zgXpZM9OIDYc71o_qR_QQC0o"),
+    ("MIDV-639", "1cWThloGUdhqSVXER2W0hNHKXv_9ooNzZ"),
+    ("SSIS-280", "14xpbj5xIGT-IcTo0P-nSzB85o7oTE64Y"),
+    ("START-463", "1LSMySfXCHX4K3o3CepxHx40KYmQvhD4O"),
+    ("SSIS-468", "1gvAYj54f-h8ryal8L00N7jR_WR9ytR3Q"),
 ]
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
