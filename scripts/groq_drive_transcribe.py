@@ -65,6 +65,7 @@ DEFAULT_TARGETS = [
     ("SSIS-280", "14xpbj5xIGT-IcTo0P-nSzB85o7oTE64Y"),
     ("START-463", "1LSMySfXCHX4K3o3CepxHx40KYmQvhD4O"),
     ("SSIS-468", "1gvAYj54f-h8ryal8L00N7jR_WR9ytR3Q"),
+    ("SSIS-698", "18YPsqi-TZ-YIPUFa4agAcwCsF7zWocms"),
 ]
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
