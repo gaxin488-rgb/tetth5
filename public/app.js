@@ -59,7 +59,7 @@
   // published record and exact Drive file ID; never source arbitrary URLs here.
   const standaloneDriveTitles = new Set(['ipzz-037', 'ipx-328', 'ipx-540', 'ipx-633', 'ipx-954', 'meyd-664']);
   const existingViCaptions = Object.freeze({
-    'ssis-698': '/caps/ssis-698.vi.vtt',
+    'ssis-698': '/caps/ssis-698.vi.1e1fdf6499.vtt',
     'ssni-916': '/caps/ssni-916.vi.vtt',
     'abf-395': '/caps/abf-395.vi.vtt',
     'ipzz-965': '/media/subtitles/IPZZ-965.vi.vtt',
@@ -151,7 +151,13 @@
     'shkd-744': '/caps/shkd-744.vi.8f2a47a091.vtt',
     'sone-705': '/caps/sone-705.vi.325a67cb94.vtt',
     'sone-948': '/caps/sone-948.vi.36e40d3a1a.vtt',
-    'start-415': '/caps/start-415.vi.8cda8663d4.vtt'
+    'start-415': '/caps/start-415.vi.8cda8663d4.vtt',
+    'midv-639': '/caps/midv-639.vi.3c917a623d.vtt',
+    'start-463': '/caps/start-463.vi.8ba3a4a2fb.vtt',
+    'ssis-280': '/caps/ssis-280.vi.ef603cfec7.vtt',
+    'ssis-468': '/caps/ssis-468.vi.afa33057b7.vtt',
+    'ssis-352': '/caps/ssis-352.vi.1f35082130.vtt',
+    'snis-645': '/caps/snis-645.vi.2e6cf89c53.vtt'
   });
   function vietnameseTrack(slug, episodeNumber) {
     if (slug === 'yosuga-no-sora' && Number.isInteger(episodeNumber) && episodeNumber >= 2 && episodeNumber <= 12) {
