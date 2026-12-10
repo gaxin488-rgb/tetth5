@@ -38,6 +38,7 @@ jobs:
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: 2

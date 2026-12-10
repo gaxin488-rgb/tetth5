@@ -420,16 +420,109 @@ def fmt_ts(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+_OAUTH_CACHE = {"token": "", "expires_at": 0.0}
+
+
+def get_drive_upload_token() -> str | None:
+    raw = os.environ.get("GDRIVE_OAUTH_JSON", "").strip()
+    if not raw:
+        return None
+    now = time.time()
+    if _OAUTH_CACHE["token"] and now < _OAUTH_CACHE["expires_at"] - 60:
+        return _OAUTH_CACHE["token"]
+    info = json.loads(raw)
+    r = requests.post(
+        info.get("token_uri") or "https://oauth2.googleapis.com/token",
+        data={
+            "client_id": info["client_id"],
+            "client_secret": info["client_secret"],
+            "refresh_token": info["refresh_token"],
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
+    r.raise_for_status()
+    data = r.json()
+    _OAUTH_CACHE["token"] = data["access_token"]
+    _OAUTH_CACHE["expires_at"] = now + float(data.get("expires_in") or 3600)
+    return _OAUTH_CACHE["token"]
+
+
 def get_drive_token() -> str:
     raw = os.environ.get("DRIVE_SERVICE_JSON", "").strip()
-    if not raw:
-        sys.exit("Missing DRIVE_SERVICE_JSON secret")
-    info = json.loads(raw)
-    creds = service_account.Credentials.from_service_account_info(
-        info, scopes=["https://www.googleapis.com/auth/drive.readonly"]
-    )
-    creds.refresh(GoogleAuthRequest())
-    return creds.token
+    if raw:
+        info = json.loads(raw)
+        creds = service_account.Credentials.from_service_account_info(
+            info, scopes=["https://www.googleapis.com/auth/drive.readonly"]
+        )
+        creds.refresh(GoogleAuthRequest())
+        return creds.token
+    oauth_tok = get_drive_upload_token()
+    if oauth_tok:
+        return oauth_tok
+    sys.exit("Missing DRIVE_SERVICE_JSON and GDRIVE_OAUTH_JSON secrets")
+
+
+def upload_srt_to_drive(folder_id: str, srt_path: Path):
+    for attempt in range(1, 6):
+        try:
+            token = get_drive_upload_token()
+            if not token:
+                print(f"  [DRIVE SKIP] Missing GDRIVE_OAUTH_JSON secret; skipped upload for {srt_path.name}", flush=True)
+                return
+            check = requests.get(
+                "https://www.googleapis.com/drive/v3/files",
+                headers={"Authorization": f"Bearer {token}"},
+                params={
+                    "q": f"'{folder_id}' in parents and name='{srt_path.name}' and trashed=false",
+                    "fields": "files(id,name,size)",
+                    "supportsAllDrives": "true",
+                    "includeItemsFromAllDrives": "true",
+                    "pageSize": "5",
+                },
+                timeout=30,
+            )
+            check.raise_for_status()
+            existing = [x for x in check.json().get("files", []) if int(x.get("size") or 0) > 200]
+            if existing:
+                print(f"  [DRIVE EXISTS] {srt_path.name} already in folder {folder_id} (id={existing[0]['id']})", flush=True)
+                return
+
+            boundary = f"----tetth5srt{int(time.time() * 1000)}"
+            meta = json.dumps({"name": srt_path.name, "parents": [folder_id]}).encode("utf-8")
+            content = srt_path.read_bytes()
+            body = (
+                f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+                + meta
+                + f"\r\n--{boundary}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n".encode("utf-8")
+                + content
+                + f"\r\n--{boundary}--\r\n".encode("utf-8")
+            )
+            up = requests.post(
+                "https://www.googleapis.com/upload/drive/v3/files",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": f"multipart/related; boundary={boundary}",
+                },
+                params={"uploadType": "multipart", "supportsAllDrives": "true", "fields": "id,name"},
+                data=body,
+                timeout=60,
+            )
+            if up.status_code in (200, 201):
+                fid = up.json().get("id", "")
+                print(f"  [DRIVE OK] Uploaded {srt_path.name} -> folder {folder_id} (id={fid})", flush=True)
+                return
+            if up.status_code == 429 or up.status_code >= 500 or (
+                up.status_code == 403 and ("rateLimit" in up.text or "Quota" in up.text)
+            ):
+                print(f"  [DRIVE RETRY {attempt}] HTTP {up.status_code}: {up.text[:160]}", flush=True)
+                time.sleep(min(60, 8 * attempt))
+                continue
+            up.raise_for_status()
+        except Exception as e:
+            print(f"  [DRIVE ERR {attempt}] {srt_path.name}: {e}", flush=True)
+            time.sleep(min(60, 8 * attempt))
+    print(f"  [DRIVE FAIL] Could not upload {srt_path.name} to {folder_id} after retries", flush=True)
 
 
 def load_groq_keys() -> list[str]:
@@ -610,6 +703,7 @@ def transcribe_movie(pool: GroqPool, code: str, folder_id: str):
             lines.append(f"{i}\n{fmt_ts(st)} --> {fmt_ts(en)}\n{text}\n")
         out_srt.write_text("\n".join(lines), encoding="utf-8")
         print(f"[DONE] {code} -> {out_srt} ({len(all_segs)} cues) in {time.time()-t0:.1f}s", flush=True)
+        upload_srt_to_drive(folder_id, out_srt)
         return True
 
 
