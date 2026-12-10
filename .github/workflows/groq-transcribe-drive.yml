@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       only_codes:
-        description: "Leave blank for all 14 movies, or comma-separated codes (e.g. ADN-187,JUR-857)"
+        description: "Leave blank for all pending movies, or comma-separated codes (e.g. ADN-187,JUR-857)"
         required: false
         default: ""
 
@@ -15,6 +15,10 @@ jobs:
   transcribe:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,23 +34,39 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install -q requests google-auth
 
-      - name: Run Groq Whisper transcription for Drive folders
+      - name: Run Groq Whisper transcription for Drive folders (shard ${{ matrix.shard }}/2)
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: 2
         run: python scripts/groq_drive_transcribe.py
 
       - name: Upload generated SRTs as artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: groq-ja-srt-batch
+          name: groq-ja-srt-shard-${{ matrix.shard }}
           path: subtitles/ja-groq/*.ja.srt
           if-no-files-found: ignore
 
+  commit:
+    needs: transcribe
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: groq-ja-srt-shard-*
+          merge-multiple: true
+          path: subtitles/ja-groq
+
       - name: Commit generated SRT files to repo
-        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
