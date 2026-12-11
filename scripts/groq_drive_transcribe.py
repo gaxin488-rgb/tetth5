@@ -477,6 +477,15 @@ DEFAULT_TARGETS = [
     ("ABW-321", "1gaxkWeEvSiBNcbROMIjdyMQiewosIPDg"),
     ("ABW-330", "1sQIPySfliGA309u4w_vpqK2v1nQqL5JY"),
     ("ABW-340", "14Ztv1z2tqBRYBRhO6OsqcdM1d7f84h3k"),
+    ("MIDV-459", "1uxxI5jq2gKieuU22lIaBBL93_rnBoF_n"),
+    ("MIDV-488", "1xycu010WukFG-EZnuQqiVZNOZxgCsncL"),
+    ("MIDV-670", "19ft1cmWkMdMHSm40WcJbIwCN8heuNxJT"),
+    ("FNS-270", "1oOyXdohFe3kaCBjJciJWogwcUPauPcTi"),
+    ("IPX-602", "1EDL3u5M4X2Q0QoJTNBrnIQEvsPRu6ocP"),
+    ("IPX-782", "1X9mwM2HiUucsKZNH6PV1qKlyTxK7LrZp"),
+    ("IPX-799", "1QVLTbfo4ARXiMDoe_qL3l3bLQSmgYKM8"),
+    ("IPX-817", "1FHHc9gr640FvHmnyD0IzcupUhendJogq"),
+    ("IPX-904", "1cftlDBIIRiIvFjISUDMheqIA05fm5FLY"),
 ]
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
