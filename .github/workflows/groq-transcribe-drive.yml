@@ -1,27 +1,89 @@
 name: Transcribe Drive MP3 to JA SRT (Groq)
 
 on:
+  schedule:
+    # Scan Drive every hour at :30 (runs only when >= 20 MP3s await SRT, or oldest MP3 >= 12h)
+    - cron: "30 * * * *"
   workflow_dispatch:
     inputs:
       only_codes:
-        description: "Leave blank for all pending movies, or comma-separated codes (e.g. ADN-187,JUR-857)"
+        description: "Leave blank to auto-scan Drive (or comma-separated codes to force run)"
         required: false
         default: ""
+      force:
+        description: "Run immediately even if pending count < 20 and oldest < 12h"
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: groq-drive-transcribe
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.scan.outputs.should_run }}
+      pending_count: ${{ steps.scan.outputs.pending_count }}
+      reason: ${{ steps.scan.outputs.reason }}
+      shard_matrix: ${{ steps.scan.outputs.shard_matrix }}
+      shard_total: ${{ steps.scan.outputs.shard_total }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install -q requests google-auth
+
+      - name: Scan Google Drive 2ten.dpdns.org for pending MP3s
+        id: scan
+        env:
+          DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 20 --max-wait-hours 12 --targets-file /tmp/pending_targets.json
+
+      - name: Upload discovered batch targets
+        if: steps.scan.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp/pending_targets.json
+
   transcribe:
+    needs: discover
+    if: needs.discover.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Download batch targets
+        uses: actions/download-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -34,14 +96,15 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install -q requests google-auth
 
-      - name: Run Groq Whisper transcription for Drive folders (shard ${{ matrix.shard }}/2)
+      - name: Run Groq Whisper transcription for Drive folders (shard ${{ matrix.shard }})
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          TARGETS_FILE: /tmp/pending_targets.json
           SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: 2
+          SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
         run: python scripts/groq_drive_transcribe.py
 
       - name: Upload generated SRTs as artifact
@@ -53,8 +116,8 @@ jobs:
           if-no-files-found: ignore
 
   commit:
-    needs: transcribe
-    if: always()
+    needs: [discover, transcribe]
+    if: always() && needs.discover.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

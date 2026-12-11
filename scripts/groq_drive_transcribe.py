@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import re
@@ -5,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -584,6 +586,9 @@ def fmt_ts(sec: float) -> str:
 
 
 _OAUTH_CACHE = {"token": "", "expires_at": 0.0}
+DRIVE_ROOT_ID = "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"  # 2ten.dpdns.org root folder
+DEFAULT_MIN_BATCH = 20
+DEFAULT_MAX_WAIT_HOURS = 12.0
 
 
 def get_drive_upload_token() -> str | None:
@@ -612,6 +617,9 @@ def get_drive_upload_token() -> str | None:
 
 
 def get_drive_token() -> str:
+    oauth_tok = get_drive_upload_token()
+    if oauth_tok:
+        return oauth_tok
     raw = os.environ.get("DRIVE_SERVICE_JSON", "").strip()
     if raw:
         info = json.loads(raw)
@@ -620,10 +628,7 @@ def get_drive_token() -> str:
         )
         creds.refresh(GoogleAuthRequest())
         return creds.token
-    oauth_tok = get_drive_upload_token()
-    if oauth_tok:
-        return oauth_tok
-    sys.exit("Missing DRIVE_SERVICE_JSON and GDRIVE_OAUTH_JSON secrets")
+    sys.exit("Missing GDRIVE_OAUTH_JSON and DRIVE_SERVICE_JSON secrets")
 
 
 def upload_srt_to_drive(folder_id: str, srt_path: Path):
@@ -803,16 +808,211 @@ def get_duration(path: Path) -> float:
     return float(out)
 
 
-def transcribe_movie(pool: GroqPool, code: str, folder_id: str):
+def drive_list_all(token: str, q: str, fields: str) -> list[dict]:
+    out = []
+    pt = None
+    while True:
+        params = {
+            "q": q,
+            "fields": f"nextPageToken, files({fields})",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+            "pageSize": "1000",
+        }
+        if pt:
+            params["pageToken"] = pt
+        r = requests.get(
+            "https://www.googleapis.com/drive/v3/files",
+            headers={"Authorization": f"Bearer {token}"},
+            params=params,
+            timeout=30,
+        )
+        r.raise_for_status()
+        d = r.json()
+        out.extend(d.get("files", []))
+        pt = d.get("nextPageToken")
+        if not pt:
+            break
+    return out
+
+
+def extract_movie_code(folder_name: str, mp3_name: str = "") -> str:
+    for candidate in (folder_name, mp3_name):
+        m = re.match(r"^([0-9A-Z]{2,10}-\d{2,6})\b", candidate.strip().upper())
+        if m:
+            return m.group(1)
+    stem = Path(mp3_name or folder_name).stem.strip()
+    stem = re.sub(r"-UC$", "", stem, flags=re.IGNORECASE)
+    return (stem.split()[0] if stem else folder_name.strip().split()[0]).upper()
+
+
+def has_other_active_github_run() -> bool:
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    gh_repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    gh_run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    if not (gh_token and gh_repo and gh_run_id):
+        return False
+    hdr = {"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json"}
+    for status in ("in_progress", "queued"):
+        try:
+            r = requests.get(
+                f"https://api.github.com/repos/{gh_repo}/actions/workflows/groq-transcribe-drive.yml/runs",
+                headers=hdr,
+                params={"status": status, "per_page": 20},
+                timeout=15,
+            )
+            if r.status_code != 200:
+                continue
+            for run in r.json().get("workflow_runs", []):
+                if str(run.get("id")) != gh_run_id:
+                    print(f"[DISCOVER] Another run is active ({status}: id={run.get('id')}); skipping.", flush=True)
+                    return True
+        except Exception as e:
+            print(f"[DISCOVER] Active run check warning: {e}", flush=True)
+    return False
+
+
+def write_gh_outputs(outputs: dict[str, str]):
+    out_path = os.environ.get("GITHUB_OUTPUT", "").strip()
+    if not out_path:
+        return
+    with open(out_path, "a", encoding="utf-8") as f:
+        for k, v in outputs.items():
+            f.write(f"{k}={v}\n")
+
+
+def run_discover(
+    min_batch: int = DEFAULT_MIN_BATCH,
+    max_wait_hours: float = DEFAULT_MAX_WAIT_HOURS,
+    force: bool = False,
+    dry_run: bool = False,
+    only_codes_raw: str = "",
+    out_targets_file: Path | None = None,
+):
+    if not dry_run and has_other_active_github_run():
+        write_gh_outputs({"should_run": "false", "pending_count": "0", "reason": "other_run_active", "shard_matrix": "[0]", "shard_total": "1"})
+        return
+
+    token = get_drive_token()
+    all_folders = drive_list_all(token, "mimeType = 'application/vnd.google-apps.folder' and trashed = false", "id, name, parents")
+    by_parent: dict[str, list[dict]] = {}
+    for f in all_folders:
+        for p in (f.get("parents") or []):
+            by_parent.setdefault(p, []).append(f)
+
+    actress_folders = [f for f in by_parent.get(DRIVE_ROOT_ID, []) if f["name"].strip().lower() != "yosuga no sora"]
+    movie_folders: dict[str, dict] = {}
+    for af in actress_folders:
+        for mf in by_parent.get(af["id"], []):
+            movie_folders[mf["id"]] = mf
+
+    mp3s = [f for f in drive_list_all(token, "trashed = false and name contains '.mp3'", "id, name, parents, createdTime, modifiedTime, size") if f["name"].lower().endswith(".mp3")]
+    srts = [f for f in drive_list_all(token, "trashed = false and name contains '.srt'", "id, name, parents, size") if f["name"].lower().endswith(".srt") and int(f.get("size") or 0) > 200]
+    srt_parents = {p for f in srts for p in (f.get("parents") or [])}
+
+    mp3_by_parent: dict[str, list[dict]] = {}
+    for f in mp3s:
+        for p in (f.get("parents") or []):
+            if p in movie_folders:
+                mp3_by_parent.setdefault(p, []).append(f)
+
+    only = {c.strip().upper() for c in re.split(r"[\s,]+", only_codes_raw) if c.strip()} if only_codes_raw else set()
+
+    pending_by_code: dict[str, dict] = {}
+    synced_existing = 0
+    for fid, mf in movie_folders.items():
+        if fid not in mp3_by_parent or fid in srt_parents:
+            continue
+        best_mp3 = max(mp3_by_parent[fid], key=lambda x: int(x.get("size") or 0))
+        code = extract_movie_code(mf["name"], best_mp3["name"])
+        if only and code.upper() not in only:
+            continue
+
+        local_srt = OUT_DIR / f"{code}.ja.srt"
+        if local_srt.exists() and local_srt.stat().st_size > 200:
+            if dry_run:
+                print(f"[DISCOVER DRY-RUN] Would upload existing {local_srt.name} -> {mf['name']} ({fid})", flush=True)
+            else:
+                upload_srt_to_drive(fid, local_srt)
+            synced_existing += 1
+            continue
+
+        ts_raw = best_mp3.get("createdTime") or best_mp3.get("modifiedTime") or ""
+        try:
+            mp3_dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+        except Exception:
+            mp3_dt = datetime.now(timezone.utc)
+
+        entry = pending_by_code.setdefault(code, {"code": code, "folder_ids": [], "folder_names": [], "oldest_ts": mp3_dt})
+        if fid not in entry["folder_ids"]:
+            entry["folder_ids"].append(fid)
+            entry["folder_names"].append(mf["name"])
+        if mp3_dt < entry["oldest_ts"]:
+            entry["oldest_ts"] = mp3_dt
+
+    pending_list = sorted(pending_by_code.values(), key=lambda x: x["oldest_ts"])
+    count = len(pending_list)
+    now_utc = datetime.now(timezone.utc)
+    oldest_age_hours = ((now_utc - pending_list[0]["oldest_ts"]).total_seconds() / 3600.0) if count else 0.0
+
+    if count == 0:
+        should_run = False
+        reason = "no_pending_mp3"
+    elif force or only:
+        should_run = True
+        reason = f"manual_trigger ({count} pending)"
+    elif count >= min_batch:
+        should_run = True
+        reason = f"batch_reached ({count} >= {min_batch})"
+    elif oldest_age_hours >= max_wait_hours:
+        should_run = True
+        reason = f"wait_timeout_flush ({oldest_age_hours:.1f}h >= {max_wait_hours}h, {count} pending)"
+    else:
+        should_run = False
+        reason = f"waiting ({count}/{min_batch} pending, oldest {oldest_age_hours:.1f}h/{max_wait_hours}h)"
+
+    shard_total = 2 if count >= 4 else 1
+    shard_matrix = "[0, 1]" if shard_total == 2 else "[0]"
+
+    print(
+        f"[DISCOVER] movie_folders={len(movie_folders)} | synced_existing={synced_existing} | "
+        f"pending={count} | oldest_age={oldest_age_hours:.1f}h | should_run={should_run} | reason={reason}",
+        flush=True,
+    )
+    if count:
+        print("[DISCOVER] pending_codes=" + ",".join(x["code"] for x in pending_list[:30]) + ("..." if count > 30 else ""), flush=True)
+
+    if out_targets_file and should_run:
+        serializable = [
+            {"code": x["code"], "folder_ids": x["folder_ids"], "oldest_mp3": x["oldest_ts"].isoformat()}
+            for x in pending_list
+        ]
+        out_targets_file.parent.mkdir(parents=True, exist_ok=True)
+        out_targets_file.write_text(json.dumps(serializable, indent=2), encoding="utf-8")
+
+    write_gh_outputs({
+        "should_run": "true" if should_run else "false",
+        "pending_count": str(count),
+        "reason": reason,
+        "shard_matrix": shard_matrix,
+        "shard_total": str(shard_total),
+    })
+
+
+def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
+    if isinstance(folder_ids, str):
+        folder_ids = [folder_ids]
     out_srt = OUT_DIR / f"{code}.ja.srt"
     if out_srt.exists() and out_srt.stat().st_size > 200:
         print(f"[SKIP] {code} already exists ({out_srt.stat().st_size} B)", flush=True)
+        for fid in folder_ids:
+            upload_srt_to_drive(fid, out_srt)
         return False
 
     token = get_drive_token()
-    media = find_audio_in_folder(token, folder_id)
+    media = find_audio_in_folder(token, folder_ids[0])
     if not media:
-        print(f"[WARN] {code} ({folder_id}): no .mp3/.mp4 found", flush=True)
+        print(f"[WARN] {code} ({folder_ids[0]}): no .mp3/.mp4 found", flush=True)
         return False
 
     t0 = time.time()
@@ -866,16 +1066,42 @@ def transcribe_movie(pool: GroqPool, code: str, folder_id: str):
             lines.append(f"{i}\n{fmt_ts(st)} --> {fmt_ts(en)}\n{text}\n")
         out_srt.write_text("\n".join(lines), encoding="utf-8")
         print(f"[DONE] {code} -> {out_srt} ({len(all_segs)} cues) in {time.time()-t0:.1f}s", flush=True)
-        upload_srt_to_drive(folder_id, out_srt)
+        for fid in folder_ids:
+            upload_srt_to_drive(fid, out_srt)
         return True
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Transcribe Drive MP3s to JA SRT via Groq Whisper")
+    parser.add_argument("--discover", action="store_true", help="Scan Drive root for MP3s without SRT")
+    parser.add_argument("--dry-run", action="store_true", help="Do not upload/modify Drive during discover")
+    parser.add_argument("--force", action="store_true", help="Ignore MIN_BATCH / MAX_WAIT_HOURS gate")
+    parser.add_argument("--min-batch", type=int, default=int(os.environ.get("MIN_BATCH", DEFAULT_MIN_BATCH)))
+    parser.add_argument("--max-wait-hours", type=float, default=float(os.environ.get("MAX_WAIT_HOURS", DEFAULT_MAX_WAIT_HOURS)))
+    parser.add_argument("--targets-file", type=Path, default=Path(os.environ["TARGETS_FILE"]) if os.environ.get("TARGETS_FILE") else None)
+    args = parser.parse_args()
+
     only_raw = os.environ.get("ONLY_CODES", "").strip()
+    if args.discover:
+        run_discover(
+            min_batch=args.min_batch,
+            max_wait_hours=args.max_wait_hours,
+            force=args.force,
+            dry_run=args.dry_run,
+            only_codes_raw=only_raw,
+            out_targets_file=args.targets_file,
+        )
+        return
+
     only = {c.strip().upper() for c in re.split(r"[\s,]+", only_raw) if c.strip()} if only_raw else set()
-    filtered = [(c, fid) for c, fid in DEFAULT_TARGETS if not only or c.upper() in only]
+    if args.targets_file and args.targets_file.exists():
+        raw_targets = json.loads(args.targets_file.read_text(encoding="utf-8"))
+        filtered = [(x["code"], x["folder_ids"]) for x in raw_targets if not only or x["code"].upper() in only]
+    else:
+        filtered = [(c, [fid]) for c, fid in DEFAULT_TARGETS if not only or c.upper() in only]
+
     pending = [
-        (c, fid) for c, fid in filtered
+        (c, fids) for c, fids in filtered
         if not ((OUT_DIR / f"{c}.ja.srt").exists() and (OUT_DIR / f"{c}.ja.srt").stat().st_size > 200)
     ]
 
@@ -898,12 +1124,12 @@ def main():
     done_count = 0
     run_started = time.time()
     max_run_sec = 320 * 60  # Exit cleanly before GitHub's 350m job timeout
-    for code, fid in targets:
+    for code, fids in targets:
         if time.time() - run_started > max_run_sec:
             print(f"[TIME_GUARD] Reached {max_run_sec//60}m, stopping gracefully to commit progress.", flush=True)
             break
         try:
-            if transcribe_movie(pool, code, fid):
+            if transcribe_movie(pool, code, fids):
                 done_count += 1
         except Exception as e:
             print(f"[FAIL] {code}: {e}", flush=True)
