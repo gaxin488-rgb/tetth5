@@ -78,7 +78,9 @@ assert.equal(count(results.innerHTML),0);
 assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-assert.match(shell, /href="#genres" data-nav="genres">Thể loại</);
+assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
+assert.match(shell,/premium\.css\?v=3-v3-merged/);
+assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.match(app.innerHTML,/cinema-genre-menu/);
 assert.match(app.innerHTML,/data-genre="A"/);
