@@ -281,7 +281,7 @@
     const posters = [featured, ...movies.filter(m => m.slug !== featured.slug)].filter(m => m.poster_url);
     const page = pageSlice(posters, requestedPage);
     app.innerHTML = `<div class="cinema-home cinema-container">
-      <section class="cinema-feature" aria-labelledby="cinemaFeatured">
+      ${page.page === 1 ? `<section class="cinema-feature" aria-labelledby="cinemaFeatured">
         <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
         <div class="cinema-feature-copy">
           <span class="cinema-kicker"><i aria-hidden="true"></i> TÂM ĐIỂM THƯ VIỆN</span>
@@ -291,7 +291,7 @@
           <div class="hero-actions"><a class="button primary cinema-play-button" href="${watchHref(featured)}" aria-label="Xem phim"><svg class="cinema-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5 L19 12 L8 19 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
-      </section>
+      </section>` : ''}
       ${posters.length ? `<div class="cinema-poster-below">${page.items.map(card).join('')}</div>${paginationMarkup(page, n => n === 1 ? '#home' : `#home/${n}`)}` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
     </div>`;

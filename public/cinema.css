@@ -253,3 +253,6 @@ body:has(#app > .detail-hero) > .site-header{display:none}
 .cinema-genre-section h2{font-size:clamp(1rem,2vw,1.25rem);margin:0 0 12px}
 .cinema-genre-menu{gap:8px}
 .cinema-genre-menu button{max-width:100%}
+
+/* Subsequent home pages start directly with the poster grid. */
+.cinema-home > .cinema-poster-below:first-child{margin-top:0}
