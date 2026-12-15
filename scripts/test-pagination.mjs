@@ -11,7 +11,7 @@ const makeNode = (value = '') => ({
 });
 const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset'].map(name => ['#'+name,makeNode()]));
 nodes['#catalogSort'].value = 'library';
-nodes['#app'].querySelector = selector => nodes[selector] || null;
+nodes['#app'].querySelector = selector => nodes['#app'].innerHTML.includes('id="'+selector.slice(1)+'"') ? nodes[selector] || null : null;
 const genreButtons = ['', 'A', 'B'].map(genre => Object.assign(makeNode(), {dataset:{genre}}));
 nodes['#app'].querySelectorAll = selector => selector === '[data-genre]' && nodes['#app'].innerHTML.includes('cinema-genre-menu') ? genreButtons : [];
 const sample = Array.from({length:53}, (_, i) => ({
@@ -32,7 +32,7 @@ const document = {
   addEventListener(){}
 };
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testCatalogActors = catalogActors; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -285,3 +285,17 @@ const actorCases = [
   ]
 ];
 for (const [movie, expected] of actorCases) assert.deepEqual(Array.from(window.__testCatalogActors(movie)), expected);
+
+// The standalone movie route has no library filter bar, while actor grouping and pagination remain available.
+window.__testSetMovies(sample.map(m=>({...m,type:'movie',tags:['Haruka Riri']})));
+go('#browse/movie');
+assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
+assert.match(app.innerHTML,/data-actor="haruka riri"/);
+assert.equal(count(results.innerHTML),24);
+assert.match(results.innerHTML,/data-page="2"/);
+results.listeners.click({target:{closest:()=>({dataset:{page:'2'}})}});
+assert.equal(count(results.innerHTML),24);
+assert.match(results.innerHTML,/href="#movie\/item-25"/);
+go('#genres');
+assert.match(app.innerHTML,/cinema-filter-bar/);
+assert.match(app.innerHTML,/id="catalogFind"/);
