@@ -575,6 +575,7 @@ MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"]
 CHUNK_SEC = 600
 OVERLAP_SEC = 3
 OUT_DIR = Path("subtitles/ja-groq")
+COOLDOWN_FALLBACK_SEC = float(os.environ.get("COOLDOWN_FALLBACK_SEC", "8"))
 
 
 def fmt_ts(sec: float) -> str:
@@ -695,20 +696,78 @@ def upload_srt_to_drive(folder_id: str, srt_path: Path):
 
 def load_groq_keys() -> list[str]:
     raw = os.environ.get("GROQ_API_KEYS", "")
-    keys = list(dict.fromkeys(re.findall(r"gsk_[A-Za-z0-9]+", raw)))
-    if not keys:
-        sys.exit("Missing GROQ_API_KEYS secret")
-    return keys
+    return list(dict.fromkeys(re.findall(r"gsk_[A-Za-z0-9]+", raw)))
 
 
 class GroqPool:
-    def __init__(self, keys: list[str]):
+    def __init__(self, keys: list[str], fallback_model: str = ""):
         self.slots = [(k, m) for m in MODELS for k in keys]
         self.cooldown: dict[tuple[str, str], float] = {}
         self.idx = 0
+        self.fallback_model = (fallback_model or "").strip()
+        if self.fallback_model.lower() in ("none", "off", "false", "0"):
+            self.fallback_model = ""
+        self._local_model = None
+        self._local_failed = False
+
+    def _get_local_model(self):
+        if self._local_model is None and not self._local_failed:
+            try:
+                from faster_whisper import WhisperModel
+
+                threads = os.cpu_count() or 4
+                print(
+                    f"  [LOCAL INIT] Loading faster-whisper '{self.fallback_model}' (int8, cpu_threads={threads})...",
+                    flush=True,
+                )
+                self._local_model = WhisperModel(
+                    self.fallback_model,
+                    device="cpu",
+                    compute_type="int8",
+                    cpu_threads=threads,
+                )
+            except Exception as e:
+                self._local_failed = True
+                print(f"  [LOCAL INIT FAIL] {e}", flush=True)
+        return self._local_model
+
+    def _transcribe_local(self, mp3_path: Path) -> list[dict] | None:
+        if not self.fallback_model:
+            return None
+        model = self._get_local_model()
+        if model is None:
+            return None
+        t0 = time.time()
+        segments_iter, _ = model.transcribe(
+            str(mp3_path),
+            language="ja",
+            beam_size=1,
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 500},
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+        )
+        segs = [
+            {"start": float(s.start), "end": float(s.end), "text": (s.text or "").strip()}
+            for s in segments_iter
+            if (s.text or "").strip()
+        ]
+        print(
+            f"    [LOCAL {self.fallback_model}] {mp3_path.name} -> {len(segs)} segs in {time.time()-t0:.1f}s",
+            flush=True,
+        )
+        return segs
 
     def transcribe_chunk(self, mp3_path: Path) -> list[dict]:
-        for attempt in range(1, 25):
+        if not self.slots:
+            local_segs = self._transcribe_local(mp3_path)
+            if local_segs is not None:
+                return local_segs
+            raise RuntimeError("No GROQ_API_KEYS and no local faster-whisper fallback available")
+
+        error_attempts = 0
+        cooldown_waits = 0
+        while error_attempts < 12 and cooldown_waits < 80:
             now = time.time()
             chosen = None
             for _ in range(len(self.slots)):
@@ -718,7 +777,16 @@ class GroqPool:
                     chosen = slot
                     break
             if chosen is None:
-                wait = max(5.0, min(self.cooldown.values()) - now + 1.0)
+                wait = max(1.0, min(self.cooldown.values()) - now + 1.0)
+                if wait > COOLDOWN_FALLBACK_SEC and self.fallback_model and not self._local_failed:
+                    print(
+                        f"    [FALLBACK] All Groq slots cooling down ({wait:.0f}s), using local '{self.fallback_model}'...",
+                        flush=True,
+                    )
+                    local_segs = self._transcribe_local(mp3_path)
+                    if local_segs is not None:
+                        return local_segs
+                cooldown_waits += 1
                 print(f"    [WAIT] All Groq slots cooling down, sleeping {wait:.0f}s...", flush=True)
                 time.sleep(min(wait, 65.0))
                 continue
@@ -750,11 +818,17 @@ class GroqPool:
                     self.cooldown[chosen] = time.time() + 3600
                     print(f"    [{resp.status_code}] {key[:8]}.. {model}: {resp.text[:120]}", flush=True)
                     continue
-                print(f"    [HTTP {resp.status_code}] retry {attempt}: {resp.text[:120]}", flush=True)
-                time.sleep(min(5 * attempt, 30))
+                error_attempts += 1
+                print(f"    [HTTP {resp.status_code}] retry {error_attempts}: {resp.text[:120]}", flush=True)
+                time.sleep(min(5 * error_attempts, 30))
             except Exception as e:
-                print(f"    [ERR] retry {attempt}: {e}", flush=True)
-                time.sleep(min(5 * attempt, 30))
+                error_attempts += 1
+                print(f"    [ERR] retry {error_attempts}: {e}", flush=True)
+                time.sleep(min(5 * error_attempts, 30))
+
+        local_segs = self._transcribe_local(mp3_path)
+        if local_segs is not None:
+            return local_segs
         raise RuntimeError(f"Failed to transcribe chunk {mp3_path.name} after retries")
 
 
@@ -971,8 +1045,9 @@ def run_discover(
         should_run = False
         reason = f"waiting ({count}/{min_batch} pending, oldest {oldest_age_hours:.1f}h/{max_wait_hours}h)"
 
-    shard_total = 2 if count >= 4 else 1
-    shard_matrix = "[0, 1]" if shard_total == 2 else "[0]"
+    max_shards = max(1, min(20, int(os.environ.get("MAX_SHARDS", "18") or "18")))
+    shard_total = min(max_shards, max(2, (count + 4) // 5)) if count >= 4 else 1
+    shard_matrix = json.dumps(list(range(shard_total)))
 
     print(
         f"[DISCOVER] movie_folders={len(movie_folders)} | synced_existing={synced_existing} | "
@@ -1065,6 +1140,11 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
         for i, (st, en, text) in enumerate(all_segs, 1):
             lines.append(f"{i}\n{fmt_ts(st)} --> {fmt_ts(en)}\n{text}\n")
         out_srt.write_text("\n".join(lines), encoding="utf-8")
+        new_srts_dir = os.environ.get("NEW_SRTS_DIR", "").strip()
+        if new_srts_dir:
+            nd = Path(new_srts_dir)
+            nd.mkdir(parents=True, exist_ok=True)
+            (nd / out_srt.name).write_text(out_srt.read_text(encoding="utf-8"), encoding="utf-8")
         print(f"[DONE] {code} -> {out_srt} ({len(all_segs)} cues) in {time.time()-t0:.1f}s", flush=True)
         for fid in folder_ids:
             upload_srt_to_drive(fid, out_srt)
@@ -1114,12 +1194,13 @@ def main():
         return
 
     keys = load_groq_keys()
+    fallback_model = os.environ.get("LOCAL_WHISPER_MODEL", "small").strip()
     print(
-        f"Loaded {len(keys)} Groq keys | Pending total: {len(pending)} | "
+        f"Loaded {len(keys)} Groq keys | Fallback={fallback_model or 'disabled'} | Pending total: {len(pending)} | "
         f"Shard {shard_index+1}/{shard_total}: {len(targets)} movies",
         flush=True,
     )
-    pool = GroqPool(keys)
+    pool = GroqPool(keys, fallback_model=fallback_model)
 
     done_count = 0
     run_started = time.time()
