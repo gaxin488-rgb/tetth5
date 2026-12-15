@@ -587,7 +587,7 @@ def fmt_ts(sec: float) -> str:
 
 _OAUTH_CACHE = {"token": "", "expires_at": 0.0}
 DRIVE_ROOT_ID = "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"  # 2ten.dpdns.org root folder
-DEFAULT_MIN_BATCH = 20
+DEFAULT_MIN_BATCH = 10
 DEFAULT_MAX_WAIT_HOURS = 12.0
 
 

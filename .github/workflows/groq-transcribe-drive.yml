@@ -2,7 +2,7 @@ name: Transcribe Drive MP3 to JA SRT (Groq)
 
 on:
   schedule:
-    # Scan Drive every hour at :30 (runs only when >= 20 MP3s await SRT, or oldest MP3 >= 12h)
+    # Scan Drive every hour at :30 (runs only when >= 10 MP3s await SRT, or oldest MP3 >= 12h)
     - cron: "30 * * * *"
   workflow_dispatch:
     inputs:
@@ -11,7 +11,7 @@ on:
         required: false
         default: ""
       force:
-        description: "Run immediately even if pending count < 20 and oldest < 12h"
+        description: "Run immediately even if pending count < 10 and oldest < 12h"
         type: boolean
         required: false
         default: true
@@ -57,7 +57,7 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then
             FORCE_FLAG="--force"
           fi
-          python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 20 --max-wait-hours 12 --targets-file /tmp/pending_targets.json
+          python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 10 --max-wait-hours 12 --targets-file /tmp/pending_targets.json
 
       - name: Upload discovered batch targets
         if: steps.scan.outputs.should_run == 'true'
