@@ -239,7 +239,7 @@ body:has(#app > .detail-hero) > .site-header{display:none}
 /* Bounded, accessible paging for home and catalog results. */
 #catalogResults{scroll-margin-top:calc(var(--header) + 16px)}
 .cinema-pagination{display:flex;flex-direction:column;align-items:center;gap:12px;margin:clamp(22px,4vw,44px) 0 14px}
-.cinema-page-summary{margin:0;color:var(--muted);font-size:.85rem;text-align:center}
+.cinema-page-summary{display:none}
 .cinema-page-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:7px}
 .cinema-page-link{display:inline-flex;align-items:center;justify-content:center;min-width:42px;min-height:42px;padding:8px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font:inherit;font-size:.9rem;font-weight:650;text-decoration:none;white-space:nowrap}
 .cinema-page-link:not([aria-disabled="true"]):hover{border-color:var(--accent);color:var(--accent)}
