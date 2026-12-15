@@ -2,8 +2,8 @@ name: Transcribe Drive MP3 to JA SRT (Groq)
 
 on:
   schedule:
-    # Scan Drive every hour at :30 (runs only when >= 10 MP3s await SRT, or oldest MP3 >= 12h)
-    - cron: "30 * * * *"
+    # Backup scan every 4 hours (VPS timer handles hourly checks + 3h rate-limit rest)
+    - cron: "30 */4 * * *"
   workflow_dispatch:
     inputs:
       only_codes:
@@ -16,9 +16,9 @@ on:
         required: false
         default: true
       fallback_model:
-        description: "Local CPU Whisper fallback model when Groq hits 429 cooldown (small/medium/large-v3-turbo/none)"
+        description: "Optional local fallback ('none' = Groq large-v3 only, no small whisper)"
         required: false
-        default: "small"
+        default: "none"
 
 concurrency:
   group: groq-drive-transcribe
@@ -55,6 +55,7 @@ jobs:
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          MAX_SHARDS: "2"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           FORCE_FLAG=""
@@ -77,7 +78,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 18
+      max-parallel: 2
       matrix:
         shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
     steps:
@@ -96,19 +97,22 @@ jobs:
           python-version: "3.11"
 
       - name: Cache Whisper CPU fallback model
-        if: (github.event.inputs.fallback_model || 'small') != 'none'
+        if: (github.event.inputs.fallback_model || 'none') != 'none'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-whisper-${{ github.event.inputs.fallback_model || 'small' }}-v1
+          key: hf-whisper-${{ github.event.inputs.fallback_model || 'none' }}-v1
 
       - name: Install dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          pip install -q requests google-auth faster-whisper
+          pip install -q requests google-auth
+          if [ "${{ github.event.inputs.fallback_model || 'none' }}" != "none" ]; then
+            pip install -q faster-whisper
+          fi
 
-      - name: Run Groq Whisper + CPU fallback transcription for Drive folders (shard ${{ matrix.shard }})
+      - name: Run Groq large-v3 Whisper transcription for Drive folders (shard ${{ matrix.shard }})
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
@@ -116,7 +120,8 @@ jobs:
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
           TARGETS_FILE: /tmp/pending_targets.json
           NEW_SRTS_DIR: /tmp/new_srts
-          LOCAL_WHISPER_MODEL: ${{ github.event.inputs.fallback_model || 'small' }}
+          LOCAL_WHISPER_MODEL: ${{ github.event.inputs.fallback_model || 'none' }}
+          MAX_GROQ_WAIT_SEC: "180"
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
         run: python scripts/groq_drive_transcribe.py

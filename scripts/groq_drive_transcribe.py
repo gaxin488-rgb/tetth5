@@ -571,11 +571,16 @@ DEFAULT_TARGETS = [
 ]
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-MODELS = ["whisper-large-v3-turbo", "whisper-large-v3"]
+MODELS = ["whisper-large-v3", "whisper-large-v3-turbo"]
 CHUNK_SEC = 600
 OVERLAP_SEC = 3
 OUT_DIR = Path("subtitles/ja-groq")
 COOLDOWN_FALLBACK_SEC = float(os.environ.get("COOLDOWN_FALLBACK_SEC", "8"))
+MAX_GROQ_WAIT_SEC = float(os.environ.get("MAX_GROQ_WAIT_SEC", "180"))
+
+
+class RateLimitRestError(RuntimeError):
+    pass
 
 
 def fmt_ts(sec: float) -> str:
@@ -786,6 +791,10 @@ class GroqPool:
                     local_segs = self._transcribe_local(mp3_path)
                     if local_segs is not None:
                         return local_segs
+                if wait > MAX_GROQ_WAIT_SEC:
+                    raise RateLimitRestError(
+                        f"All Groq large-v3 slots in long cooldown ({wait:.0f}s > {MAX_GROQ_WAIT_SEC:.0f}s)"
+                    )
                 cooldown_waits += 1
                 print(f"    [WAIT] All Groq slots cooling down, sleeping {wait:.0f}s...", flush=True)
                 time.sleep(min(wait, 65.0))
@@ -1045,7 +1054,7 @@ def run_discover(
         should_run = False
         reason = f"waiting ({count}/{min_batch} pending, oldest {oldest_age_hours:.1f}h/{max_wait_hours}h)"
 
-    max_shards = max(1, min(20, int(os.environ.get("MAX_SHARDS", "18") or "18")))
+    max_shards = max(1, min(20, int(os.environ.get("MAX_SHARDS", "2") or "2")))
     shard_total = min(max_shards, max(2, (count + 4) // 5)) if count >= 4 else 1
     shard_matrix = json.dumps(list(range(shard_total)))
 
@@ -1194,9 +1203,9 @@ def main():
         return
 
     keys = load_groq_keys()
-    fallback_model = os.environ.get("LOCAL_WHISPER_MODEL", "small").strip()
+    fallback_model = os.environ.get("LOCAL_WHISPER_MODEL", "none").strip()
     print(
-        f"Loaded {len(keys)} Groq keys | Fallback={fallback_model or 'disabled'} | Pending total: {len(pending)} | "
+        f"Loaded {len(keys)} Groq keys | Models={','.join(MODELS)} | Fallback={fallback_model or 'disabled'} | Pending total: {len(pending)} | "
         f"Shard {shard_index+1}/{shard_total}: {len(targets)} movies",
         flush=True,
     )
@@ -1212,6 +1221,9 @@ def main():
         try:
             if transcribe_movie(pool, code, fids):
                 done_count += 1
+        except RateLimitRestError as e:
+            print(f"[RATE_LIMIT_REST] {code}: {e}; stopping shard cleanly to rest before retrying.", flush=True)
+            break
         except Exception as e:
             print(f"[FAIL] {code}: {e}", flush=True)
 
