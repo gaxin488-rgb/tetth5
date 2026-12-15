@@ -523,11 +523,15 @@ async function adminListMovies(env) {
 
 async function adminListSubtitles(env, url) {
   const movieId = Number(url.searchParams.get('movie_id') || 0);
+  const loadAll = url.searchParams.get('all') === '1';
   const query = movieId
     ? env.DB.prepare(`SELECT s.id,s.movie_id,s.episode_id,s.language_code,s.label,s.r2_key,m.title
       FROM subtitles s JOIN movies m ON m.id=s.movie_id WHERE s.movie_id=? ORDER BY s.id DESC`).bind(movieId)
-    : env.DB.prepare(`SELECT s.id,s.movie_id,s.episode_id,s.language_code,s.label,s.r2_key,m.title
-      FROM subtitles s JOIN movies m ON m.id=s.movie_id ORDER BY s.id DESC LIMIT 200`);
+    : loadAll
+      ? env.DB.prepare(`SELECT s.id,s.movie_id,s.episode_id,s.language_code,s.label,s.r2_key
+        FROM subtitles s ORDER BY s.id DESC`)
+      : env.DB.prepare(`SELECT s.id,s.movie_id,s.episode_id,s.language_code,s.label,s.r2_key,m.title
+        FROM subtitles s JOIN movies m ON m.id=s.movie_id ORDER BY s.id DESC LIMIT 200`);
   const result = await query.all();
   return json({ subtitles: result.results || [] });
 }
