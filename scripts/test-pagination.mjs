@@ -7,11 +7,13 @@ const makeNode = (value = '') => ({
   addEventListener(name, fn) { this.listeners[name] = fn; },
   querySelector() { return null; },
   querySelectorAll() { return []; },
-  focus() {}, scrollIntoView() {}
+  focus() {}, scrollIntoView() {}, setAttribute(name, value) { this[name] = value; }
 });
 const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset'].map(name => ['#'+name,makeNode()]));
 nodes['#catalogSort'].value = 'library';
 nodes['#app'].querySelector = selector => nodes[selector] || null;
+const genreButtons = ['', 'A', 'B'].map(genre => Object.assign(makeNode(), {dataset:{genre}}));
+nodes['#app'].querySelectorAll = selector => selector === '[data-genre]' && nodes['#app'].innerHTML.includes('cinema-genre-menu') ? genreButtons : [];
 const sample = Array.from({length:53}, (_, i) => ({
   slug: 'item-'+(i+1), title: 'Item '+(i+1), original_title: 'Item '+(i+1), poster_url:'/poster.png',
   type:'series', genres:[i<30?'A':'B'], tags:[], release_year:2026, episode_count:1,
@@ -66,3 +68,26 @@ genre.value='unknown';
 genre.listeners.change();
 assert.equal(count(results.innerHTML),0);
 assert.match(results.innerHTML,/empty-state/);
+
+const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+assert.match(shell, /href="#genres" data-nav="genres">Thể loại</);
+go('#genres');
+assert.match(app.innerHTML,/cinema-genre-menu/);
+assert.match(app.innerHTML,/data-genre="A"/);
+assert.match(app.innerHTML,/data-genre="B"/);
+assert.equal(count(results.innerHTML),24);
+assert.equal(genreButtons[0]['aria-pressed'],'true');
+genreButtons[2].listeners.click();
+assert.equal(genre.value,'B');
+assert.equal(count(results.innerHTML),23);
+assert.equal(genreButtons[2]['aria-pressed'],'true');
+assert.doesNotMatch(results.innerHTML,/cinema-pagination/);
+go('#genres/A');
+assert.equal(genre.value,'A');
+assert.equal(count(results.innerHTML),24);
+assert.match(results.innerHTML,/Trang 1\/2/);
+assert.equal(genreButtons[1]['aria-pressed'],'true');
+genre.value='B';
+genre.listeners.change();
+assert.equal(genreButtons[2]['aria-pressed'],'true');
+assert.equal(count(results.innerHTML),23);

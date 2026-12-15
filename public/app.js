@@ -320,7 +320,7 @@
     return [...new Map(candidates.map(normalizeActor).filter(Boolean).map(name => [searchKey(name), name])).values()];
   }
 
-  function browse(type = 'all') {
+  function browse(type = 'all', genreMode = false, initialGenre = '') {
     const filters = {all:'Thư viện phim', movie:'Phim lẻ', series:'Phim bộ'};
     if (!Object.hasOwn(filters, type)) type = 'all';
     const scope = type === 'all' ? movies : movies.filter(m => m.type === type);
@@ -346,12 +346,15 @@
       ? `<nav class="cinema-actor-menu" aria-label="Menu diễn viên"><button type="button" data-actor="" aria-pressed="true">Tất cả <span>${scope.length}</span></button>${actors.map(([id,name])=>`<button type="button" data-actor="${esc(id)}" aria-pressed="false">${esc(name)} <span>${actorCounts.get(id) || 0}</span></button>`).join('')}</nav>`
       : '';
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
-    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${filters[type]}</h1><section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
+    const genreMenu = genreMode ? `<section class="cinema-genre-section" aria-labelledby="genreHeading"><h2 id="genreHeading">Chọn thể loại</h2><nav class="cinema-actor-menu cinema-genre-menu" aria-label="Các thể loại"><button type="button" data-genre="" aria-pressed="true">Tất cả</button>${genreOptions.map(g=>`<button type="button" data-genre="${esc(g)}" aria-pressed="false">${esc(g)}</button>`).join('')}</nav></section>` : '';
+    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${genreMode ? 'Thể loại' : filters[type]}</h1>${genreMenu}<section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim, diễn viên hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
       </section><div class="cinema-results-head${actorMenu ? ' has-actor-menu' : ''}">${actorMenu}<p id="catalogCount" role="status"></p>${type === 'movie' ? '' : '<button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button>'}</div><div id="catalogResults"></div></div>`;
     const find=app.querySelector('#catalogFind'), genre=app.querySelector('#catalogGenre'), sort=app.querySelector('#catalogSort');
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
     const actorButtons = [...app.querySelectorAll('[data-actor]')];
+    const genreButtons = [...app.querySelectorAll('[data-genre]')];
+    if (genreMode) genre.value = genreOptions.includes(initialGenre) ? initialGenre : '';
     const renderActorGroups = list => {
       const grouped = new Map();
       const ungrouped = [];
@@ -379,6 +382,7 @@
     };
     const repaint=()=>{
       actorButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
+      genreButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.genre === genre.value)));
       let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
       if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
@@ -392,6 +396,7 @@
       bindCards();
     };
     const resetPage = () => { currentPage = 1; repaint(); };
+    genreButtons.forEach(b => b.addEventListener('click',()=>{genre.value = b.dataset.genre;resetPage()}));
     find.addEventListener('input', resetPage); genre.addEventListener('change',resetPage); sort.addEventListener('change',resetPage);
     actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor = b.dataset.actor === '' ? '' : (activeActor === b.dataset.actor ? '' : b.dataset.actor);resetPage()}));
     reset?.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';resetPage();find.focus()});
@@ -699,7 +704,7 @@
     const hash = location.hash.slice(1) || 'home'; const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
     const episode = Number(decodeURIComponent(rawEpisode || '')) || 0;
     document.querySelectorAll('[data-nav]').forEach(a => { const selected=a.dataset.nav === (name === 'browse' ? value : name); a.classList.toggle('active', selected); if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current'); });
-    if (name === 'home') home(value || 1); else if (name === 'browse') browse(value || 'all'); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
+    if (name === 'home') home(value || 1); else if (name === 'browse') browse(value || 'all'); else if (name === 'genres') browse('all', true, value); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
   }
 
   function closePanels() { searchPanel.hidden = true; }
