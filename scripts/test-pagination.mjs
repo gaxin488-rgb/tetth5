@@ -9,7 +9,7 @@ const makeNode = (value = '') => ({
   querySelectorAll() { return []; },
   focus() {}, scrollIntoView() {}, setAttribute(name, value) { this[name] = value; }
 });
-const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset'].map(name => ['#'+name,makeNode()]));
+const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset','detailFavorite'].map(name => ['#'+name,makeNode()]));
 nodes['#catalogSort'].value = 'library';
 nodes['#app'].querySelector = selector => nodes['#app'].innerHTML.includes('id="'+selector.slice(1)+'"') ? nodes[selector] || null : null;
 const genreButtons = ['', 'A', 'B'].map(genre => Object.assign(makeNode(), {dataset:{genre}}));
@@ -31,8 +31,10 @@ const document = {
   querySelectorAll:()=>[],
   addEventListener(){}
 };
+const storage = new Map();
+nodes['#toast'].classList = {add(){},remove(){}};
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,clearTimeout(){},setTimeout(){return 1;},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -79,7 +81,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=5-watch-top/);
+assert.match(shell,/premium\.css\?v=6-detail-circles/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -389,3 +391,27 @@ assert.equal(health.status,200);
 assert.equal(health.headers.get('location'),null);
 
 assert.match(premiumCSS,/\.watch-page\.watch-refresh\{padding-top:8px\}/);
+
+// Detail actions remain functional and accessible without visible labels.
+go('#movie/item-1');
+const playMarkup = app.innerHTML.match(/<a class="button primary detail-icon-button detail-play-button"[^>]*>(.*?)<\/a>/s);
+const favoriteMarkup = app.innerHTML.match(/<button[^>]*id="detailFavorite"[^>]*>(.*?)<\/button>/s);
+assert.ok(playMarkup && favoriteMarkup);
+assert.match(playMarkup[0], /href="#watch\/item-1/);
+assert.match(playMarkup[0], /aria-label="Xem ngay"/);
+assert.match(favoriteMarkup[0], /aria-label="Thêm vào yêu thích"/);
+for (const markup of [playMarkup[1],favoriteMarkup[1]]) {
+  assert.match(markup, /<svg\b/);
+  assert.equal(markup.replace(/<[^>]*>/g,'').trim(),'');
+}
+const favoriteControl = nodes['#detailFavorite'];
+favoriteControl.listeners.click({currentTarget:favoriteControl});
+assert.equal(favoriteControl['aria-pressed'],'true');
+assert.equal(favoriteControl['aria-label'],'Bỏ yêu thích');
+assert.equal(JSON.parse(storage.get('cinezero_favorites'))[0],'item-1');
+favoriteControl.listeners.click({currentTarget:favoriteControl});
+assert.equal(favoriteControl['aria-pressed'],'false');
+assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
+assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
+assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
+assert.match(shell,/app\.js\?v=cinema39-detail-circles/);

@@ -502,10 +502,17 @@
     app.innerHTML = `<section class="detail-hero" style="background-image:url('${esc(m.backdrop_url)}')"><div class="detail-layout">
       <img class="detail-poster" src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}"><div class="detail-info"><span class="eyebrow">${m.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><h1>${esc(m.title)}</h1><div class="original">${esc(m.original_title || '')}</div>
       <div class="meta"><span>${esc(m.release_year)}</span><span class="pill">${esc(m.age_rating)}</span><span class="pill">${esc(m.quality)}</span><span>${esc(meta(m))}</span></div>
-      <p class="description">${esc(m.description)}</p><div class="hero-actions"><a class="button primary" href="${watchHref(m)}">${czIcon("play")} Xem ngay</a><button class="button secondary" id="detailFavorite" aria-pressed="${isFavorite(m.slug)}">${czIcon('heart')} ${isFavorite(m.slug)?'Đã lưu':'Thêm vào danh sách'}</button></div></div></div></section>
+      <p class="description">${esc(m.description)}</p><div class="hero-actions detail-icon-actions"><a class="button primary detail-icon-button detail-play-button" href="${watchHref(m)}" aria-label="Xem ngay" title="Xem ngay">${czIcon("play")}</a><button type="button" class="button secondary detail-icon-button detail-favorite-button" id="detailFavorite" aria-pressed="${isFavorite(m.slug)}" aria-label="${isFavorite(m.slug)?'Bỏ yêu thích':'Thêm vào yêu thích'}" title="${isFavorite(m.slug)?'Bỏ yêu thích':'Thêm vào yêu thích'}">${czIcon('heart')}</button></div></div></div></section>
       <section class="detail-body"><div class="section-head"><div><h2>Thông tin phim</h2><p>Thể loại, thời lượng và thông tin phát hành.</p></div></div><div class="facts">
       <div class="fact"><span>Thể loại</span>${esc(m.genres.join(', '))}</div>${m.tags?.length ? `<div class="fact"><span>Từ khóa</span>${esc(m.tags.join(', '))}</div>` : ''}<div class="fact"><span>Quốc gia</span>${esc(m.country || 'Đang cập nhật')}</div><div class="fact"><span>Thời lượng</span>${esc(runtime(m))}</div><div class="fact"><span>Trạng thái</span>${esc(displayStatus(m))}</div></div></section>`;
-    document.querySelector('#detailFavorite').addEventListener('click', e => { toggleFavorite(m.slug); e.currentTarget.innerHTML = czIcon('heart') + (isFavorite(m.slug)?' Đã lưu':' Thêm vào danh sách'); e.currentTarget.setAttribute('aria-pressed',String(isFavorite(m.slug))); });
+    document.querySelector('#detailFavorite').addEventListener('click', e => {
+      toggleFavorite(m.slug);
+      const saved = isFavorite(m.slug);
+      const label = saved ? 'Bỏ yêu thích' : 'Thêm vào yêu thích';
+      e.currentTarget.setAttribute('aria-pressed', String(saved));
+      e.currentTarget.setAttribute('aria-label', label);
+      e.currentTarget.setAttribute('title', label);
+    });
   }
 
   async function loadMovieDetails(slug) {

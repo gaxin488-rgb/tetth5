@@ -127,3 +127,15 @@ body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
 /* Keep the watch player close to the sticky header without changing its dimensions. */
 .watch-page.watch-refresh{padding-top:8px}
 @media(max-width:820px){.watch-page.watch-refresh{padding-top:6px}}
+
+/* Detail actions: accessible icon-only circles, independent of homepage and player controls. */
+.detail-hero .hero-actions.detail-icon-actions{align-items:center;gap:12px}
+.detail-hero .hero-actions .detail-icon-button{flex:0 0 64px;width:64px;height:64px;min-width:64px;min-height:64px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;box-shadow:none;cursor:pointer}
+.detail-hero .detail-icon-button .cz-icon{width:27px;height:27px}
+.detail-hero .hero-actions .detail-play-button{background:linear-gradient(135deg,#ffefb0,#f5c873);border:0;color:#141414}
+.detail-hero .hero-actions .detail-play-button:hover{background:linear-gradient(135deg,#fff4c9,#ffd98b);color:#141414;box-shadow:none}
+.detail-hero .hero-actions .detail-favorite-button{background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
+.detail-hero .hero-actions .detail-favorite-button:hover{background:#2a303b}
+.detail-hero .hero-actions .detail-favorite-button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.detail-hero .detail-icon-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:520px){.detail-hero .hero-actions .detail-icon-button{flex:0 0 54px;width:54px;height:54px;min-width:54px;min-height:54px}.detail-hero .detail-icon-button .cz-icon{width:24px;height:24px}}
