@@ -10,16 +10,25 @@
   const subtitleCache = new Map();
   const movieDetailCache = new Map();
   const IS_FILE_PREVIEW = location.protocol === 'file:';
-  // Remove ChatGPT's incoming attribution parameter without reloading the app.
-  function removeChatGPTSource(url) {
-    if (!url.searchParams.getAll('utm_source').includes('chatgpt.com')) return false;
-    url.searchParams.delete('utm_source', 'chatgpt.com');
-    return true;
+  // Strip marketing query tags without removing functional application parameters.
+  function stripTrackingParams(url) {
+    let changed = false;
+    for (const [name, value] of [...url.searchParams]) {
+      const key = name.toLowerCase();
+      const source = value.trim().toLowerCase();
+      if (key.startsWith('utm_') ||
+          (['src', 'source', 'ref', 'referrer'].includes(key) &&
+           /^(?:https?:\/\/)?(?:www\.)?(?:chatgpt(?:\.com)?|chat\.openai\.com)\/?$/i.test(source))) {
+        url.searchParams.delete(name, value);
+        changed = true;
+      }
+    }
+    return changed;
   }
   if (!IS_FILE_PREVIEW) {
     try {
       const url = new URL(location.href);
-      if (removeChatGPTSource(url)) history.replaceState(history.state, '', url);
+      if (stripTrackingParams(url)) history.replaceState(history.state, '', url);
     } catch {}
   }
   const DRIVE_PREVIEW_ENABLED = (() => {

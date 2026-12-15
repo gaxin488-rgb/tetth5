@@ -32,7 +32,7 @@ const document = {
   addEventListener(){}
 };
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testRemoveChatGPTSource = removeChatGPTSource; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -308,14 +308,71 @@ assert.match(premiumCSS,/\.movie-actor-head \.cinema-actor-menu\{width:100%/);
 
  // Incoming attribution cleanup preserves the current route and functional query parameters.
 const trackedHome = new URL('https://example.com/?utm_source=chatgpt.com#home');
-assert.equal(window.__testRemoveChatGPTSource(trackedHome), true);
+assert.equal(window.__testStripTrackingParams(trackedHome), true);
 assert.equal(trackedHome.href, 'https://example.com/#home');
 const trackedPage = new URL('https://example.com/?cineDrive=1&utm_source=chatgpt.com&lang=vi#home/2');
-assert.equal(window.__testRemoveChatGPTSource(trackedPage), true);
+assert.equal(window.__testStripTrackingParams(trackedPage), true);
 assert.equal(trackedPage.href, 'https://example.com/?cineDrive=1&lang=vi#home/2');
 const trackedWatch = new URL('https://example.com/?utm_source=newsletter&utm_source=chatgpt.com#watch/test/3');
-assert.equal(window.__testRemoveChatGPTSource(trackedWatch), true);
-assert.equal(trackedWatch.href, 'https://example.com/?utm_source=newsletter#watch/test/3');
+assert.equal(window.__testStripTrackingParams(trackedWatch), true);
+assert.equal(trackedWatch.href, 'https://example.com/#watch/test/3');
 const cleanLink = new URL('https://example.com/?cineDrive=1#genres');
-assert.equal(window.__testRemoveChatGPTSource(cleanLink), false);
+assert.equal(window.__testStripTrackingParams(cleanLink), false);
 assert.equal(cleanLink.href, 'https://example.com/?cineDrive=1#genres');
+
+// Comprehensive cleanup across attribution variants and unrelated parameters.
+const trackingCases = [
+  [
+    "https://example.com/?UTM_SOURCE=ChatGPT.COM&utm_medium=referral&utm_campaign=x#home/2",
+    "https://example.com/#home/2",
+    true
+  ],
+  [
+    "https://example.com/?src=chatgpt.com&source=https%3A%2F%2Fchatgpt.com%2F&ref=chat.openai.com&referrer=CHATGPT&cineDrive=1#watch/test/3",
+    "https://example.com/?cineDrive=1#watch/test/3",
+    true
+  ],
+  [
+    "https://example.com/?source=local&ref=other&lang=vi#genres",
+    "https://example.com/?source=local&ref=other&lang=vi#genres",
+    false
+  ],
+  [
+    "https://example.com/?src=chatgpt.com&src=local&ref=chatgpt.com.evil.example#home",
+    "https://example.com/?src=local&ref=chatgpt.com.evil.example#home",
+    true
+  ],
+  [
+    "https://example.com/?utm_content=card&utm_term=search#browse/movie",
+    "https://example.com/#browse/movie",
+    true
+  ],
+  [
+    "https://example.com/#home",
+    "https://example.com/#home",
+    false
+  ]
+];
+for(const [input, expected, changed] of trackingCases) {
+  const url = new URL(input);
+  assert.equal(window.__testStripTrackingParams(url), changed);
+  assert.equal(url.href, expected);
+}
+const { default: worker } = await import(new URL('../worker/index.js', import.meta.url));
+let assetCalls = 0;
+const mockEnv = { ASSETS: { fetch: async () => { assetCalls++; return new Response('asset'); } } };
+const redirected = await worker.fetch(new Request('https://2ten.dpdns.org/?utm_source=chatgpt.com&utm_medium=referral&cineDrive=1'), mockEnv, {});
+assert.equal(redirected.status,302);
+assert.equal(redirected.headers.get('location'),'/?cineDrive=1');
+assert.equal(redirected.headers.get('cache-control'),'no-store');
+assert.equal(assetCalls,0);
+const indexRedirect = await worker.fetch(new Request('https://2ten.dpdns.org/index.html?src=chatgpt.com'), mockEnv, {});
+assert.equal(indexRedirect.headers.get('location'),'/index.html');
+const legacy = await worker.fetch(new Request('https://tetth5.gaxin488.workers.dev/?utm_source=chatgpt.com&cineDrive=1'), mockEnv, {});
+assert.equal(legacy.headers.get('location'),'https://2ten.dpdns.org/?cineDrive=1');
+const clean = await worker.fetch(new Request('https://2ten.dpdns.org/?cineDrive=1'), mockEnv, {});
+assert.equal(clean.status,200);
+assert.equal(assetCalls,1);
+const health = await worker.fetch(new Request('https://2ten.dpdns.org/api/health?utm_source=chatgpt.com'), mockEnv, {});
+assert.equal(health.status,200);
+assert.equal(health.headers.get('location'),null);

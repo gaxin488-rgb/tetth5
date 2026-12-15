@@ -2,19 +2,44 @@ import driveTest from "./drive-test.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 
+// Clean public viewer links before serving the HTML; leave API/admin/media URLs untouched.
+function stripTrackingParams(url) {
+  let changed = false;
+  for (const [name, value] of [...url.searchParams]) {
+    const key = name.toLowerCase();
+    const source = value.trim().toLowerCase();
+    if (key.startsWith('utm_') ||
+        (['src', 'source', 'ref', 'referrer'].includes(key) &&
+         /^(?:https?:\/\/)?(?:www\.)?(?:chatgpt(?:\.com)?|chat\.openai\.com)\/?$/i.test(source))) {
+      url.searchParams.delete(name, value);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    // Keep the fragment out of Location so browsers retain old #watch and #home links.
+    const isViewerPage = url.pathname === '/' || url.pathname === '/index.html';
+    const safeMethod = request.method === 'GET' || request.method === 'HEAD';
+    const cleaned = safeMethod && isViewerPage && stripTrackingParams(url);
+    // Keep the fragment out of Location so browsers retain #watch and #home links.
     if (url.hostname === 'tetth5.gaxin488.workers.dev'
-        && (request.method === 'GET' || request.method === 'HEAD')
-        && (url.pathname === '/' || url.pathname === '/index.html' || request.headers.get('Sec-Fetch-Mode') === 'navigate')) {
+        && safeMethod
+        && (isViewerPage || request.headers.get('Sec-Fetch-Mode') === 'navigate')) {
       url.protocol = 'https:';
       url.hostname = '2ten.dpdns.org';
       url.port = '';
       return new Response(null, {
         status: 302,
         headers: { Location: url.href, 'Cache-Control': 'no-store' },
+      });
+    }
+    if (cleaned) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: url.pathname + url.search, 'Cache-Control': 'no-store' },
       });
     }
     try {
