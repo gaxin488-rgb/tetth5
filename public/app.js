@@ -250,10 +250,36 @@
     }).slice(0, 3);
   }
 
-  function home() {
+  const PAGE_SIZE = 24;
+  function pageSlice(list, requestedPage = 1) {
+    const total = list.length;
+    const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const requested = Number(requestedPage);
+    const page = Math.min(pageCount, Math.max(1, Number.isSafeInteger(requested) ? requested : 1));
+    const start = (page - 1) * PAGE_SIZE;
+    const end = Math.min(start + PAGE_SIZE, total);
+    return { page, pageCount, total, start, end, items: list.slice(start, end) };
+  }
+
+  function paginationMarkup(info, hrefForPage) {
+    const { page, pageCount, start, end, total } = info;
+    if (pageCount <= 1) return '';
+    const control = (target, label, ariaLabel, active = false, disabled = false) => {
+      const attrs = `class="cinema-page-link" aria-label="${esc(ariaLabel)}"${active ? ' aria-current="page"' : ''}`;
+      if (disabled) return `<span ${attrs} aria-disabled="true">${label}</span>`;
+      return hrefForPage
+        ? `<a ${attrs} href="${esc(hrefForPage(target))}">${label}</a>`
+        : `<button type="button" ${attrs} data-page="${target}">${label}</button>`;
+    };
+    const numbers = [...new Set([1, pageCount, ...Array.from({length: 5}, (_, i) => page - 2 + i).filter(n => n >= 1 && n <= pageCount)])].sort((a,b) => a-b);
+    const links = numbers.map((n, i) => `${i && n - numbers[i-1] > 1 ? '<span class="cinema-page-gap" aria-hidden="true">…</span>' : ''}${control(n, n, `Trang ${n}`, n === page)}`).join('');
+    return `<nav class="cinema-pagination" aria-label="Phân trang"><p class="cinema-page-summary">Hiển thị ${start + 1}–${end} / ${total} mục · Trang ${page}/${pageCount}</p><div class="cinema-page-controls">${control(page-1, '‹ Trước', 'Trang trước', false, page === 1)}${links}${control(page+1, 'Sau ›', 'Trang sau', false, page === pageCount)}</div></nav>`;
+  }
+  function home(requestedPage = 1) {
     const featured = movies.find(m => Number(m.featured) === 1) || movies[0];
     const recent = recentWatches();
     const posters = [featured, ...movies.filter(m => m.slug !== featured.slug)].filter(m => m.poster_url);
+    const page = pageSlice(posters, requestedPage);
     app.innerHTML = `<div class="cinema-home cinema-container">
       <section class="cinema-feature" aria-labelledby="cinemaFeatured">
         <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
@@ -266,7 +292,7 @@
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
       </section>
-      ${posters.length ? `<div class="cinema-poster-below">${posters.map(card).join('')}</div>` : ''}
+      ${posters.length ? `<div class="cinema-poster-below">${page.items.map(card).join('')}</div>${paginationMarkup(page, n => n === 1 ? '#home' : `#home/${n}`)}` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span><i aria-hidden="true">▶</i></a>`).join('')}</div></section>`:''}
     </div>`;
     bindCards();
@@ -315,6 +341,7 @@
       ? [...actorNames.entries()].sort((a, b) => (actorCounts.get(b[0]) - actorCounts.get(a[0])) || a[1].localeCompare(b[1], 'vi'))
       : [];
     let activeActor = '';
+    let currentPage = 1;
     const actorMenu = actors.length
       ? `<nav class="cinema-actor-menu" aria-label="Menu diễn viên"><button type="button" data-actor="" aria-pressed="true">Tất cả <span>${scope.length}</span></button>${actors.map(([id,name])=>`<button type="button" data-actor="${esc(id)}" aria-pressed="false">${esc(name)} <span>${actorCounts.get(id) || 0}</span></button>`).join('')}</nav>`
       : '';
@@ -355,16 +382,29 @@
       let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
       if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
-      count.textContent=`${list.length} kết quả`;
+      const page = pageSlice(list, currentPage);
+      currentPage = page.page;
+      count.textContent = list.length > PAGE_SIZE ? `${list.length} kết quả · Trang ${page.page}/${page.pageCount}` : `${list.length} kết quả`;
       if (reset) reset.hidden=!(activeActor || find.value || genre.value || sort.value!=='library');
       results.innerHTML=list.length
-        ? (type === 'movie' && actors.length ? renderActorGroups(list) : `<div class="movie-grid cinema-grid">${list.map(card).join('')}</div>`)
+        ? (type === 'movie' && actors.length ? renderActorGroups(page.items) : `<div class="movie-grid cinema-grid">${page.items.map(card).join('')}</div>`) + paginationMarkup(page)
         : '<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử nhập tên khác hoặc bỏ bớt bộ lọc.</p></div>';
       bindCards();
     };
-    find.addEventListener('input', repaint); genre.addEventListener('change',repaint); sort.addEventListener('change',repaint);
-    actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor = b.dataset.actor === '' ? '' : (activeActor === b.dataset.actor ? '' : b.dataset.actor);repaint()}));
-    reset?.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';repaint();find.focus()});
+    const resetPage = () => { currentPage = 1; repaint(); };
+    find.addEventListener('input', resetPage); genre.addEventListener('change',resetPage); sort.addEventListener('change',resetPage);
+    actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor = b.dataset.actor === '' ? '' : (activeActor === b.dataset.actor ? '' : b.dataset.actor);resetPage()}));
+    reset?.addEventListener('click',()=>{activeActor='';find.value='';genre.value='';sort.value='library';resetPage();find.focus()});
+    results.addEventListener('click', e => {
+      const button = e.target.closest('[data-page]');
+      if (!button) return;
+      const nextPage = Number(button.dataset.page);
+      if (!Number.isSafeInteger(nextPage) || nextPage === currentPage) return;
+      currentPage = nextPage;
+      repaint();
+      results.querySelector('[aria-current="page"]')?.focus({preventScroll:true});
+      results.scrollIntoView({block:'start'});
+    });
     repaint();
   }
 
@@ -659,7 +699,7 @@
     const hash = location.hash.slice(1) || 'home'; const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
     const episode = Number(decodeURIComponent(rawEpisode || '')) || 0;
     document.querySelectorAll('[data-nav]').forEach(a => { const selected=a.dataset.nav === (name === 'browse' ? value : name); a.classList.toggle('active', selected); if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current'); });
-    if (name === 'home') home(); else if (name === 'browse') browse(value || 'all'); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
+    if (name === 'home') home(value || 1); else if (name === 'browse') browse(value || 'all'); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
   }
 
   function closePanels() { searchPanel.hidden = true; }
