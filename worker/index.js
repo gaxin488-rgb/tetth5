@@ -337,6 +337,9 @@ async function authorize(request, env) {
   if (env.ADMIN_TOKEN && authHeader === `Bearer ${env.ADMIN_TOKEN}`) {
     return { actor: { email: ownerEmail, role: 'owner', auth: 'token', canManageAdmins: true }, denied: null };
   }
+  if (env.VPS_SYNC_TOKEN && authHeader === `Bearer ${env.VPS_SYNC_TOKEN}`) {
+    return { actor: { email: ownerEmail, role: 'owner', auth: 'token', canManageAdmins: false }, denied: null };
+  }
   const jwt = request.headers.get('cf-access-jwt-assertion') || readCookie(request, 'CF_Authorization');
   if (jwt) {
     try {
