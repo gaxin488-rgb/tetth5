@@ -34,9 +34,11 @@ body{background:radial-gradient(ellipse at 33% 0%,#1d1b17 0%,transparent 43rem),
 .cinema-facts{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;color:#eeece8;font-size:.9rem;font-weight:620}
 .cinema-quality{border:1px solid #fff5;border-radius:5px;padding:2px 6px;font-size:.7rem;letter-spacing:.06em}
 .cinema-feature p{color:#dedbd6;font-size:clamp(.9rem,1.45vw,1.07rem);max-width:47ch;margin:15px 0 20px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.cinema-feature .hero-actions{margin:0;display:flex;flex-wrap:wrap;gap:9px}
-.cinema-play{width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor}
+.cinema-feature .hero-actions{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.cinema-play{display:block;width:26px;height:26px;flex:none}
 .cinema-feature .hero-actions .button{min-height:44px;display:inline-flex;gap:9px;align-items:center;justify-content:center;padding:9px 16px;border-radius:9px}
+.cinema-feature .hero-actions .cinema-play-button{flex:0 0 64px;width:64px;height:64px;min-height:64px;padding:0;border:0;border-radius:50%;background:linear-gradient(135deg,#ffefb0,#f5c873);color:#141414;box-shadow:none}
+.cinema-feature .hero-actions .cinema-play-button:hover{background:linear-gradient(135deg,#fff4c9,#ffd98b);color:#141414;box-shadow:none}
 .cinema-feature-index{position:absolute;right:clamp(20px,4vw,54px);bottom:clamp(26px,4vw,50px);display:flex;gap:9px;align-items:center;color:#eae0d5}
 .cinema-feature-index b{font-size:1.85rem;line-height:1;color:#fbd096;font-weight:900;letter-spacing:-.045em}
 .cinema-feature-index span{width:21px;height:1px;background:#fed69a80}

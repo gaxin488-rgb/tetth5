@@ -262,7 +262,7 @@
           <h1 id="cinemaFeatured">${esc(featured.title)}</h1>
           <div class="cinema-facts"><span>${esc(typeLabel(featured))}</span>${featured.release_year ? `<span>${esc(featured.release_year)}</span>`:''}${featured.quality ? `<span class="cinema-quality">${esc(featured.quality)}</span>`:''}</div>
           <p>${esc(featured.description)}</p>
-          <div class="hero-actions"><a class="button primary" href="${watchHref(featured)}"><span class="cinema-play" aria-hidden="true"></span> Xem phim</a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
+          <div class="hero-actions"><a class="button primary cinema-play-button" href="${watchHref(featured)}" aria-label="Xem phim"><svg class="cinema-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5 L19 12 L8 19 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><a class="button secondary" href="${filmHref(featured)}">Chi tiết <span aria-hidden="true">›</span></a></div>
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
       </section>
