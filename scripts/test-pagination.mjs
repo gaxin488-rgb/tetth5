@@ -32,7 +32,7 @@ const document = {
   addEventListener(){}
 };
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testRemoveChatGPTSource = removeChatGPTSource; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -305,3 +305,17 @@ assert.match(app.innerHTML,/id="catalogCount"/);
 const premiumCSS = await readFile(new URL('../public/premium.css', import.meta.url), 'utf8');
 assert.match(premiumCSS,/\.cinema-results-head\.movie-actor-head\{display:block;width:100%/);
 assert.match(premiumCSS,/\.movie-actor-head \.cinema-actor-menu\{width:100%/);
+
+ // Incoming attribution cleanup preserves the current route and functional query parameters.
+const trackedHome = new URL('https://example.com/?utm_source=chatgpt.com#home');
+assert.equal(window.__testRemoveChatGPTSource(trackedHome), true);
+assert.equal(trackedHome.href, 'https://example.com/#home');
+const trackedPage = new URL('https://example.com/?cineDrive=1&utm_source=chatgpt.com&lang=vi#home/2');
+assert.equal(window.__testRemoveChatGPTSource(trackedPage), true);
+assert.equal(trackedPage.href, 'https://example.com/?cineDrive=1&lang=vi#home/2');
+const trackedWatch = new URL('https://example.com/?utm_source=newsletter&utm_source=chatgpt.com#watch/test/3');
+assert.equal(window.__testRemoveChatGPTSource(trackedWatch), true);
+assert.equal(trackedWatch.href, 'https://example.com/?utm_source=newsletter#watch/test/3');
+const cleanLink = new URL('https://example.com/?cineDrive=1#genres');
+assert.equal(window.__testRemoveChatGPTSource(cleanLink), false);
+assert.equal(cleanLink.href, 'https://example.com/?cineDrive=1#genres');

@@ -10,6 +10,18 @@
   const subtitleCache = new Map();
   const movieDetailCache = new Map();
   const IS_FILE_PREVIEW = location.protocol === 'file:';
+  // Remove ChatGPT's incoming attribution parameter without reloading the app.
+  function removeChatGPTSource(url) {
+    if (!url.searchParams.getAll('utm_source').includes('chatgpt.com')) return false;
+    url.searchParams.delete('utm_source', 'chatgpt.com');
+    return true;
+  }
+  if (!IS_FILE_PREVIEW) {
+    try {
+      const url = new URL(location.href);
+      if (removeChatGPTSource(url)) history.replaceState(history.state, '', url);
+    } catch {}
+  }
   const DRIVE_PREVIEW_ENABLED = (() => {
     if (IS_FILE_PREVIEW) return false;
     const key = 'cinezero_drive_preview';
