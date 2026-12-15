@@ -410,7 +410,7 @@
     const filterBar = showFilters ? `<section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim, diễn viên hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
       </section>` : '';
-    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${genreMode ? 'Thể loại' : filters[type]}</h1>${genreMenu}${filterBar}<div class="cinema-results-head${actorMenu ? ' has-actor-menu' : ''}">${actorMenu}<p id="catalogCount" role="status"></p>${type === 'movie' ? '' : '<button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button>'}</div><div id="catalogResults"></div></div>`;
+    app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${genreMode ? 'Thể loại' : filters[type]}</h1>${genreMenu}${filterBar}<div class="cinema-results-head${actorMenu ? ' has-actor-menu' : ''}${type === 'movie' ? ' movie-actor-head' : ''}">${actorMenu}${type === 'movie' ? '' : '<p id="catalogCount" role="status"></p>'}${type === 'movie' ? '' : '<button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button>'}</div><div id="catalogResults"></div></div>`;
     const find=showFilters ? app.querySelector('#catalogFind') : null, genre=showFilters ? app.querySelector('#catalogGenre') : null, sort=showFilters ? app.querySelector('#catalogSort') : null;
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
     const actorButtons = [...app.querySelectorAll('[data-actor]')];
@@ -450,7 +450,7 @@
       if(sortBy==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
       const page = pageSlice(list, currentPage);
       currentPage = page.page;
-      count.textContent = list.length > PAGE_SIZE ? `${list.length} kết quả · Trang ${page.page}/${page.pageCount}` : `${list.length} kết quả`;
+      if (count) count.textContent = list.length > PAGE_SIZE ? `${list.length} kết quả · Trang ${page.page}/${page.pageCount}` : `${list.length} kết quả`;
       if (reset) reset.hidden=!(activeActor || query || selectedGenre || sortBy!=='library');
       results.innerHTML=list.length
         ? (type === 'movie' && actors.length ? renderActorGroups(page.items) : `<div class="movie-grid cinema-grid">${page.items.map(card).join('')}</div>`) + paginationMarkup(page)

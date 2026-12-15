@@ -79,7 +79,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=3-v3-merged/);
+assert.match(shell,/premium\.css\?v=4-actor-width/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.match(app.innerHTML,/cinema-genre-menu/);
@@ -289,7 +289,8 @@ for (const [movie, expected] of actorCases) assert.deepEqual(Array.from(window._
 // The standalone movie route has no library filter bar, while actor grouping and pagination remain available.
 window.__testSetMovies(sample.map(m=>({...m,type:'movie',tags:['Haruka Riri']})));
 go('#browse/movie');
-assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
+assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"|id="catalogCount"/);
+assert.match(app.innerHTML,/movie-actor-head/);
 assert.match(app.innerHTML,/data-actor="haruka riri"/);
 assert.equal(count(results.innerHTML),24);
 assert.match(results.innerHTML,/data-page="2"/);
@@ -299,3 +300,8 @@ assert.match(results.innerHTML,/href="#movie\/item-25"/);
 go('#genres');
 assert.match(app.innerHTML,/cinema-filter-bar/);
 assert.match(app.innerHTML,/id="catalogFind"/);
+
+assert.match(app.innerHTML,/id="catalogCount"/);
+const premiumCSS = await readFile(new URL('../public/premium.css', import.meta.url), 'utf8');
+assert.match(premiumCSS,/\.cinema-results-head\.movie-actor-head\{display:block;width:100%/);
+assert.match(premiumCSS,/\.movie-actor-head \.cinema-actor-menu\{width:100%/);
