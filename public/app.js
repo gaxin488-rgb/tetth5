@@ -427,7 +427,7 @@
       : '';
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
     const genreMenu = genreMode ? `<section class="cinema-genre-section" aria-labelledby="genreHeading"><h2 id="genreHeading">Chọn thể loại</h2><nav class="cinema-actor-menu cinema-genre-menu" aria-label="Các thể loại"><button type="button" data-genre="" aria-pressed="true">Tất cả</button>${genreOptions.map(g=>`<button type="button" data-genre="${esc(g)}" aria-pressed="false">${esc(g)}</button>`).join('')}</nav></section>` : '';
-    const showFilters = type !== 'movie';
+    const showFilters = type !== 'movie' && !genreMode;
     const filterBar = showFilters ? `<section class="cinema-filter-bar" aria-label="Bộ lọc thư viện">
         <div class="cinema-filter-fields"><label class="cinema-filter-search"><span>Tìm trong thư viện</span><input type="search" id="catalogFind" placeholder="Tên phim, diễn viên hoặc từ khóa"></label><label><span>Thể loại</span><select id="catalogGenre"><option value="">Tất cả thể loại</option>${genreOptions.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label><span>Sắp xếp</span><select id="catalogSort"><option value="library">Thứ tự thư viện</option><option value="new">Năm mới nhất</option><option value="name">Tên A–Z</option></select></label></div>
       </section>` : '';
@@ -436,7 +436,7 @@
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
     const actorButtons = [...app.querySelectorAll('[data-actor]')];
     const genreButtons = [...app.querySelectorAll('[data-genre]')];
-    if (genreMode && genre) genre.value = genreOptions.includes(initialGenre) ? initialGenre : '';
+    let activeGenre = genreMode && genreOptions.includes(initialGenre) ? initialGenre : '';
     const renderActorGroups = list => {
       const grouped = new Map();
       const ungrouped = [];
@@ -464,7 +464,7 @@
     };
     const repaint=()=>{
       actorButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
-      const query = find?.value || '', selectedGenre = genre?.value || '', sortBy = sort?.value || 'library';
+      const query = find?.value || '', selectedGenre = genreMode ? activeGenre : (genre?.value || ''), sortBy = sort?.value || 'library';
       genreButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.genre === selectedGenre)));
       let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!selectedGenre || m.genres.includes(selectedGenre)) && (lookup(m,query) || (actorEntriesByMovie.get(m) || []).some(([, name]) => searchKey(name).includes(searchKey(query)))));
       if(sortBy==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
@@ -479,10 +479,10 @@
       bindCards();
     };
     const resetPage = () => { currentPage = 1; repaint(); };
-    genreButtons.forEach(b => b.addEventListener('click',()=>{if (genre) { genre.value = b.dataset.genre;resetPage(); }}));
+    genreButtons.forEach(b => b.addEventListener('click',()=>{activeGenre = b.dataset.genre || '';resetPage();}));
     find?.addEventListener('input', resetPage); genre?.addEventListener('change',resetPage); sort?.addEventListener('change',resetPage);
     actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor = b.dataset.actor === '' ? '' : (activeActor === b.dataset.actor ? '' : b.dataset.actor);resetPage()}));
-    reset?.addEventListener('click',()=>{activeActor='';if(find)find.value='';if(genre)genre.value='';if(sort)sort.value='library';resetPage();find?.focus()});
+    reset?.addEventListener('click',()=>{activeActor='';activeGenre='';if(find)find.value='';if(genre)genre.value='';if(sort)sort.value='library';resetPage();find?.focus()});
     results.addEventListener('click', e => {
       const button = e.target.closest('[data-page]');
       if (!button) return;
