@@ -79,7 +79,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=4-actor-width/);
+assert.match(shell,/premium\.css\?v=5-watch-top/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -387,3 +387,5 @@ assert.equal(assetCalls,1);
 const health = await worker.fetch(new Request('https://2ten.dpdns.org/api/health?utm_source=chatgpt.com'), mockEnv, {});
 assert.equal(health.status,200);
 assert.equal(health.headers.get('location'),null);
+
+assert.match(premiumCSS,/\.watch-page\.watch-refresh\{padding-top:8px\}/);

@@ -123,3 +123,7 @@ body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
 /* Standalone movies: the actor navigation occupies the entire available row. */
 .cinema-results-head.movie-actor-head{display:block;width:100%;min-width:0;min-height:0}
 .movie-actor-head .cinema-actor-menu{width:100%;box-sizing:border-box;overflow-x:hidden;overflow-y:auto}
+
+/* Keep the watch player close to the sticky header without changing its dimensions. */
+.watch-page.watch-refresh{padding-top:8px}
+@media(max-width:820px){.watch-page.watch-refresh{padding-top:6px}}
