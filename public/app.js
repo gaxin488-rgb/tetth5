@@ -301,27 +301,83 @@
     bindCards();
   }
 
-  function catalogActors(movie) {
-    const aliases = new Map([
-      ['akari tsumugi', 'Tsumugi Akari'],
-      ['tsumugi akari', 'Tsumugi Akari'],
-      ['arata arina', 'Hashimoto Arina (Arata Arina)'],
-      ['hashimoto arina', 'Hashimoto Arina (Arata Arina)'],
-      ['hashimoto arina (arata arina)', 'Hashimoto Arina (Arata Arina)']
-    ]);
-    const normalizeActor = raw => {
-      const name = String(raw || '').trim().replace(/\s+/g, ' ');
-      if (!name) return '';
-      return aliases.get(searchKey(name)) || name;
+  function buildCatalogActorParser() {
+    const key = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+    // Names confirmed in the library metadata, including standalone stage names.
+    const names = `Ai Sayama|Ai Uehara|Aika Yamagishi|Aika Yumeno|Aimi Yoshikawa|Aino Kishi|Airi Suzumura|Aki Sasaki|Akane Mitani|Anri Okita|Arisu Miyuki|Asahi Mizuno|Aya Sakurai|Ayami Mori|Chan Yota|Eimi Fukada|Emika Shirakami|Ena Satsuki|Erika Momotani|Fumika Kashiwagi|Fuua Kaede|Haruka Riri|Hibiki Otsuki|Hikari Aozora|Hikari Kisaki|Hikaru Nagi|Hinako Mori|Honoka Tsuji|Ichika|Ichika Hoshimiya|Ichika Matsumoto|Jessica Kizaki|Kana Mito|Kana Momonogi|Kanna Seto|Kaori Maeda|Karen Kaede|Karen Yuzuriha|Kirara Asuka|Koharu Suzuki|Maika Kotani|Mao Hamasaki|Marina Ikeda|Mayu Minami|Mayuki Ito|Meguri|Miho Tono|Mina Kitano|Minami Aizawa|Mino Suzume|Mio Ishikawa|Miru|Miu Arioka|Mizuki Aiga|Mizuki Yayoi|Miyabi Midorikawa|Miyu Aizawa|Moa Wakatsuki|Momo Inoue|Momo Sakura|Nami Nanami|Nanami Misaki|Nana Miura|Nana Yagi|Nanoka Hatsumi|Nao Jinguji|Nao Satsuki|RION|Rara Anzai|Rei Kamiki|Rei Kuruki|Remu Suzumori|Rena Miyashita|Riho Shishido|Rino Sakurano|Saeko Matsushita|Saika Kawakita|Saki Seino|Sakura Kawaguchi|Sayuri Hayama|Shoko Takahashi|Sora Komatsu|Suzu Honjo|Suzu Takachiho|Tina Nanami|Tsubaki Sannomiya|Tsubasa Amami|Tsukasa Aoi|Umi Yatsugake|Yotsuha Kominato|Yu Namiki|Yu Shinoda|Yua Mikami|Yua Nanafuji|Yua Sakuya|Yua Shimizu|Yui Hatano|Yui Nagase|Yui Tojo|Yumika Saeki|Yuria Satomi|Yuzu Ogura`.split('|');
+    const known = new Map(names.map(name => [key(name), name]));
+    const aliasGroups = [
+      ['Tsumugi Akari', 'Akari Tsumugi'],
+      ['Hashimoto Arina (Arata Arina)', 'Hashimoto Arina', 'Arata Arina'],
+      ['Miu Shiromine', 'Miu Shiramine'],
+      ['Aoi (Yuko Ono)', 'Aoi', 'Yuko Ono'],
+      ['Rio (Tina Yuzuki)', 'Rio', 'Tina Yuzuki'],
+      ['Himari Kinoshita (Himari Hanazawa)', 'Himari Kinoshita', 'Himari Hanazawa']
+    ];
+    for (const [canonical, ...aliases] of aliasGroups) {
+      for (const name of [canonical, ...aliases]) known.set(key(name), canonical);
+    }
+    const blocked = new Set(`Japan|Japanese|JP|JPN|Nhật Bản|Nhat Ban|Vietnam|Việt Nam|Viet Nam|Korea|South Korea|Hàn Quốc|China|Trung Quốc|United States|USA|US|UK|Taiwan|Thailand|France|Germany|Hong Kong|Asia|Châu Á|Attackers|Idea Pocket|S1 NO.1 STYLE|S1 Number One Style|SOD Create|SODSTAR|SOD|Soft On Demand|Prestige|Moodyz|Moody's|Madonna|Premium|Tameike Goro|Celeb no Tomo|Hon Naka|Graffiti Japan|M's Video Group|AVS collector's|BeFree|DAHLIA|Das|E-BODY|Fitch|HEYZO|NPJ|OPPAI|kawaii|Re:Start|Tokyo Hot|Studio|Studio Name|Film Studio|Production|Video Group|JAV|R18|R-18|HD|FHD|UHD|4K|UNC|NTR|Idol|Ballet|Bus Tour|Cosplay|Homestay|Massage|Spa|nonfiction|lascivious heaven|After 6|Phim lẻ|Phim bộ|Phim Le|Phim Bo|Thể loại|The Loai|Diễn viên|Dien Vien|Phụ đề|Phu De|Vietsub|Uncensored|Censored|Kinh điển|Kinh Dien|Tài liệu|Tai Lieu|Độc quyền|Doc Quyen|Tâm lý|Tam Ly|Tình cảm|Tinh Cam|Gia đình|Gia Dinh|Công sở|Cong So|Họp lớp|Hop Lop|Sống chung|Song Chung|Nội y|Noi Y|Kỷ niệm|Ky Niem|Nghỉ dưỡng|Nghi Duong|Cận cảnh|Can Canh|Trải nghiệm|Trai Nghiem|Tăng ca|Tang Ca|Công tác|Cong Tac|Chung phòng|Chung Phong|Tình cũ|Tinh Cu|Anime|Drama|Action|Comedy|Romance|Movie|Series|Trailer|Documentary`.split('|').map(key));
+    // A conservative fallback for new two-part romanized Japanese names; other
+    // ambiguous terms are not promoted to actor groups without metadata evidence.
+    const romaji = /^(?:[aeiou]|(?:sh|ch|ts|ky|gy|ny|hy|by|py|my|ry|[kgstzjdnhbpmyrwfv])[aeiou]|n|[kstp](?=[kstp]))+$/i;
+    const plausibleNameWord = value => /^[A-Z][a-z]{1,23}$/.test(value) && romaji.test(value);
+    function parseChunk(raw) {
+      const value = String(raw ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+      if (!value || blocked.has(key(value))) return [];
+      const exact = known.get(key(value));
+      if (exact) return [exact];
+      // Exclude film IDs, ratings, Vietnamese diacritics, sentence punctuation,
+      // and other non-name material rather than extracting words from it.
+      if (!/^[A-Za-z][A-Za-z\s()'’-]*$/.test(value)) return [];
+      const words = value.match(/\([^()]+\)|[A-Za-z][A-Za-z'’-]*/g) || [];
+      if (key(words.join(' ')) !== key(value)) return [];
+      const parsed = [];
+      for (let i = 0; i < words.length;) {
+        let match = '';
+        let width = 0;
+        // Longest-first prevents mononyms such as Aoi from splitting a full name.
+        for (let n = Math.min(4, words.length - i); n >= 1; n--) {
+          const candidate = key(words.slice(i, i + n).join(' '));
+          if (blocked.has(candidate)) { width = n; break; }
+          const name = known.get(candidate);
+          if (name) { match = name; width = n; break; }
+        }
+        if (width) {
+          if (match) parsed.push(match);
+          i += width;
+          continue;
+        }
+        const pair = words.slice(i, i + 2);
+        if (pair.length === 2 && pair.every(plausibleNameWord) && !blocked.has(key(pair.join(' '))) && pair.every(w => !blocked.has(key(w)))) {
+          parsed.push(pair.join(' ')); i += 2; continue;
+        }
+        // Do not guess boundaries in a segment that contains unknown words.
+        return [];
+      }
+      return parsed;
+    }
+    function fromField(field) {
+      const values = Array.isArray(field) ? field : [field];
+      return values.flatMap(value => String(value ?? '').normalize('NFKC')
+        .replace(/(?:^|[|,;、/&]\s*)(?:diễn viên|dien vien|actors?|cast)\s*:\s*/giu, match => match.replace(/(?:diễn viên|dien vien|actors?|cast)\s*:\s*$/iu, ''))
+        .split(/[|,;、/&\n\r]+/u).flatMap(parseChunk));
+    }
+    return function catalogActors(movie) {
+      const tagged = fromField(movie.tags);
+      const explicit = fromField(movie.actors);
+      let candidates = [...tagged, ...explicit];
+      if (!candidates.length && movie.type === 'movie') {
+        const original = String(movie.original_title ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+        if (original && original.length <= 45 && original.split(/\s+/u).length <= 6 &&
+            !/["“”„«»!?…:\[\].\r\n]/u.test(original) && key(original) !== key(movie.title)) {
+          candidates = fromField(original);
+        }
+      }
+      return [...new Map(candidates.map(name => [key(name), name])).values()];
     };
-    const explicit = Array.isArray(movie.actors) ? movie.actors :
-      String(movie.actors || '').split('||');
-    const tagged = movie.tags.map(t => /^diễn viên\s*:\s*(.+)$/iu.exec(t)?.[1]).filter(Boolean);
-    const fromOriginal = movie.type === 'movie' && movie.original_title && searchKey(movie.original_title) !== searchKey(movie.title)
-      ? String(movie.original_title).split(/[,、/&]+/) : [];
-    const candidates = [...explicit, ...tagged, ...(explicit.some(Boolean) || tagged.length ? [] : fromOriginal)];
-    return [...new Map(candidates.map(normalizeActor).filter(Boolean).map(name => [searchKey(name), name])).values()];
   }
+  const catalogActors = buildCatalogActorParser();
 
   function browse(type = 'all', genreMode = false, initialGenre = '') {
     const filters = {all:'Thư viện phim', movie:'Phim lẻ', series:'Phim bộ'};
@@ -386,7 +442,7 @@
     const repaint=()=>{
       actorButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
       genreButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.genre === genre.value)));
-      let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!genre.value || m.genres.includes(genre.value)) && lookup(m,find.value));
+      let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!genre.value || m.genres.includes(genre.value)) && (lookup(m,find.value) || (actorEntriesByMovie.get(m) || []).some(([, name]) => searchKey(name).includes(searchKey(find.value)))));
       if(sort.value==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sort.value==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
       const page = pageSlice(list, currentPage);

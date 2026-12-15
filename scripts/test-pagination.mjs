@@ -32,7 +32,7 @@ const document = {
   addEventListener(){}
 };
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source,{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testCatalogActors = catalogActors; })();'),{window,document,location,structuredClone,console,localStorage:{getItem:()=>null}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -101,3 +101,187 @@ genre.value='B';
 genre.listeners.change();
 assert.equal(genreButtons[2]['aria-pressed'],'true');
 assert.equal(count(results.innerHTML),23);
+
+// Actor extraction: mixed metadata, concatenated names, aliases and safe fallback.
+const actorCases = [
+  [
+    {
+      "tags": [
+        "Haruka Riri Honoka Tsuji Mina Kitano"
+      ]
+    },
+    [
+      "Haruka Riri",
+      "Honoka Tsuji",
+      "Mina Kitano"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "Miu Shiramine",
+        "Miu Shiromine",
+        "Yuko Ono",
+        "Aoi",
+        "Aoi (Yuko Ono)",
+        "Tina Yuzuki",
+        "Rio",
+        "Rio (Tina Yuzuki)"
+      ]
+    },
+    [
+      "Miu Shiromine",
+      "Aoi (Yuko Ono)",
+      "Rio (Tina Yuzuki)"
+    ]
+  ],
+  [
+    {
+      "tags": "ABP-123||Haruka Riri Honoka Tsuji Mina Kitano||Japan||Idea Pocket||Nhật Bản||R18||Kinh điển||Tam Ly||Tameike Goro"
+    },
+    [
+      "Haruka Riri",
+      "Honoka Tsuji",
+      "Mina Kitano"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "Diễn viên: Hashimoto Arina (Arata Arina)",
+        "Arata Arina",
+        "Akari Tsumugi",
+        "Tsumugi Akari",
+        "Himari Kinoshita (Himari Hanazawa) Honoka Tsuji"
+      ]
+    },
+    [
+      "Hashimoto Arina (Arata Arina)",
+      "Tsumugi Akari",
+      "Himari Kinoshita (Himari Hanazawa)",
+      "Honoka Tsuji"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "Tsukasa Aoi",
+        "Miru",
+        "SOD Create",
+        "Hon Naka",
+        "Ballet",
+        "S1 NO.1 STYLE",
+        "JP",
+        "Phim lẻ"
+      ]
+    },
+    [
+      "Tsukasa Aoi",
+      "Miru"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "Yua Mikami"
+      ],
+      "type": "movie",
+      "original_title": "Minami Aizawa"
+    },
+    [
+      "Yua Mikami"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "R18",
+        "Japan",
+        "Prestige"
+      ],
+      "type": "movie",
+      "original_title": "Miu Shiramine"
+    },
+    [
+      "Miu Shiromine"
+    ]
+  ],
+  [
+    {
+      "tags": [],
+      "type": "movie",
+      "original_title": "Akane Mitani"
+    },
+    [
+      "Akane Mitani"
+    ]
+  ],
+  [
+    {
+      "tags": [],
+      "type": "movie",
+      "original_title": "\"Miu Shiromine\""
+    },
+    []
+  ],
+  [
+    {
+      "tags": [],
+      "type": "movie",
+      "original_title": "The Long Journey Home With A Friend"
+    },
+    []
+  ],
+  [
+    {
+      "tags": [],
+      "type": "movie",
+      "original_title": "A Very Long Title That Should Never Become An Actor Name"
+    },
+    []
+  ],
+  [
+    {
+      "tags": [],
+      "type": "movie",
+      "original_title": "Blue Sky"
+    },
+    []
+  ],
+  [
+    {
+      "tags": [
+        "Hana Yamada"
+      ],
+      "type": "movie",
+      "original_title": "Blue Sky"
+    },
+    [
+      "Hana Yamada"
+    ]
+  ],
+  [
+    {
+      "tags": [],
+      "actors": [
+        "Nao Satsuki"
+      ],
+      "type": "movie",
+      "original_title": "Yua Mikami"
+    },
+    [
+      "Nao Satsuki"
+    ]
+  ],
+  [
+    {
+      "tags": [
+        "R18",
+        "Nhật Bản",
+        "Attackers"
+      ]
+    },
+    []
+  ]
+];
+for (const [movie, expected] of actorCases) assert.deepEqual(Array.from(window.__testCatalogActors(movie)), expected);
