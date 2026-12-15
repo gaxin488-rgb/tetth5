@@ -216,3 +216,20 @@ body:has(#app > .detail-hero) > .site-header{display:none}
 .watch-server-btn:hover:not(:disabled){border-color:#f5bb6199}
 .watch-server-btn[aria-pressed="true"]{background:var(--accent);color:#201607;border-color:var(--accent)}
 .watch-server-btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* Cinema micro-dot texture: above the backdrop and shading, below all UI. */
+.cinema-feature-art{z-index:-3}
+.cinema-feature::after{z-index:-2;pointer-events:none}
+.cinema-feature::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background-image:radial-gradient(circle at center,rgba(0,0,0,.46) 0 .55px,transparent .95px);
+  background-size:3px 3px;
+  background-repeat:repeat;
+}
+@media(max-width:820px){
+  .cinema-feature::before{opacity:.85}
+}
