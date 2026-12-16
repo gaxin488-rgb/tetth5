@@ -110,3 +110,26 @@
 @media(max-width:560px){.native-controls{padding:8px 5px 4px}.native-player .native-icon{width:36px;min-width:36px;height:40px;min-height:40px}.native-icon svg{width:20px;height:20px}.native-clock{font-size:10px}.native-volume-group:hover .native-volume,.native-volume-group:focus-within .native-volume{width:0;opacity:0;margin:0}.native-player{--overlay-clearance:58px}.native-controls-row{gap:1px}}
 @media(max-width:360px){.native-player .native-icon{width:32px;min-width:32px}.native-clock{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.native-volume,.native-seek{transition:none}}
+
+/* Single clipping boundary: no nested rounded corners or extra frame border. */
+.watch-refresh .watch-main .player-shell:has(> .with-native-player){
+  border:0;
+  padding:0;
+  border-radius:10px;
+  overflow:hidden;
+  background:#0b0b0b;
+}
+.watch-refresh .player-shell > .player-wrap.with-native-player{
+  border:0;
+  border-radius:0;
+  padding:0;
+  box-shadow:none;
+}
+.watch-refresh .with-native-player .native-player,
+.watch-refresh .with-native-player .native-stage,
+.watch-refresh .with-native-player .native-stage video{
+  border-radius:0;
+}
+.watch-refresh .with-native-player .native-player:fullscreen{
+  border-radius:0;
+}
