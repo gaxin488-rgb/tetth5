@@ -103,27 +103,58 @@
     for(const name of ['playing','pause','ended','waiting','seeking','error']) video.addEventListener(name,reveal);
     video.addEventListener('progress',update);
     play.addEventListener('click',()=>{toggle();reveal();});
-    let clickTimer=0, lastTap=0, lastSide='', touchActive=false, tapTimer=0;
+    // Double-click/tap the sides to seek five seconds; center keeps its normal action.
+    const seekFeedback=document.createElement('span');
+    seekFeedback.className='native-jump-feedback';
+    seekFeedback.setAttribute('aria-hidden','true');
+    seekFeedback.hidden=true;
+    stage.append(seekFeedback);
+    let feedbackTimer=0;
+    const seekSide=side=>{
+      if(!Number.isFinite(video.duration)||video.duration<=0)return;
+      jump(side==='left'?-5:5);
+      seekFeedback.dataset.side=side;
+      seekFeedback.textContent=side==='left'?'«  −5s':'+5s  »';
+      seekFeedback.hidden=false;
+      clearTimeout(feedbackTimer);
+      feedbackTimer=setTimeout(()=>{seekFeedback.hidden=true;},650);
+      update();
+      reveal();
+    };
+    const sideAt=event=>{
+      const rect=video.getBoundingClientRect();
+      if(!rect.width)return 'center';
+      const fraction=(event.clientX-rect.left)/rect.width;
+      return fraction<.4?'left':fraction>.6?'right':'center';
+    };
+    let clickTimer=0,lastTap=0,lastSide='',touchActive=false,tapTimer=0,lastTouch=-Infinity;
     video.addEventListener('pointerdown',event=>{touchActive=event.pointerType==='touch';});
     video.addEventListener('click',event=>{
-      if(touchActive || event.pointerType==='touch'){
+      const side=sideAt(event);
+      if(touchActive||event.pointerType==='touch'){
         touchActive=false;
-        const rect=video.getBoundingClientRect(), fraction=(event.clientX-rect.left)/rect.width;
-        const side=fraction<.35?'left':fraction>.65?'right':'center';
-        const now=performance.now();
-        if(side!=='center' && side===lastSide && now-lastTap<350){
-          clearTimeout(tapTimer);lastTap=0;lastSide='';jump(side==='left'?-10:10);reveal();return;
+        lastTouch=performance.now();
+        clearTimeout(clickTimer);
+        if(side!=='center'&&side===lastSide&&lastTouch-lastTap<350){
+          clearTimeout(tapTimer);lastTap=0;lastSide='';seekSide(side);return;
         }
-        lastTap=now;lastSide=side;clearTimeout(tapTimer);
+        lastTap=lastTouch;lastSide=side;clearTimeout(tapTimer);
         if(side==='center'){toggle();reveal();lastTap=0;lastSide='';}
-        else {reveal();tapTimer=setTimeout(()=>{lastTap=0;lastSide='';},350);}
+        else{reveal();tapTimer=setTimeout(()=>{lastTap=0;lastSide='';},350);}
         return;
       }
       clearTimeout(clickTimer);
       if(event.detail>1)return;
-      clickTimer=setTimeout(()=>{if(root.isConnected){toggle();reveal();}},250);
+      clickTimer=setTimeout(()=>{if(root.isConnected){toggle();reveal();}},500);
     });
-    video.addEventListener('dblclick',event=>{if(touchActive||event.pointerType==='touch')return;clearTimeout(clickTimer);toggleFullscreen();});
+    video.addEventListener('dblclick',event=>{
+      event.preventDefault();
+      if(touchActive||event.pointerType==='touch'||performance.now()-lastTouch<700)return;
+      clearTimeout(clickTimer);
+      const side=sideAt(event);
+      if(side==='center')toggleFullscreen();
+      else seekSide(side);
+    });
     mute?.addEventListener('click',()=>{if(video.muted||video.volume===0){if(video.volume===0)video.volume=.5;video.muted=false;}else video.muted=true;update();reveal();});
     volume?.addEventListener('input',()=>{video.volume=Number(volume.value);video.muted=video.volume===0;});
     const toggleFullscreen=async()=>{
