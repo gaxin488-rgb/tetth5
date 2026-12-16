@@ -139,3 +139,23 @@ body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
 .detail-hero .hero-actions .detail-favorite-button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 .detail-hero .detail-icon-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:520px){.detail-hero .hero-actions .detail-icon-button{flex:0 0 54px;width:54px;height:54px;min-width:54px;min-height:54px}.detail-hero .detail-icon-button .cz-icon{width:24px;height:24px}}
+
+/* Smooth tabs: preserve the existing active backgrounds and navigation layout. */
+.site-header .desktop-nav{position:relative}
+.cz-tab-indicator{position:absolute;left:0;bottom:0;height:2px;z-index:2;border-radius:999px;background:var(--accent);pointer-events:none;transition:transform 240ms cubic-bezier(.2,.7,.2,1),width 240ms cubic-bezier(.2,.7,.2,1)}
+.mobile-dock .cz-tab-indicator{top:0;bottom:auto}
+.site-header .desktop-nav a,.mobile-dock a{transition:background-color 200ms,color 200ms}
+html.cz-crossfade .cz-tab-indicator{transition:none;view-transition-name:cz-tab-indicator}
+html.cz-crossfade::view-transition{pointer-events:none}
+html.cz-crossfade::view-transition-group(root),
+html.cz-crossfade::view-transition-group(cz-tab-indicator){animation-duration:240ms;animation-timing-function:cubic-bezier(.2,.7,.2,1)}
+html.cz-crossfade::view-transition-old(root){animation:cz-fade-out 240ms ease both}
+html.cz-crossfade::view-transition-new(root){animation:cz-fade-in 240ms ease both}
+html.cz-crossfade::view-transition-old(cz-tab-indicator){animation:none;opacity:0}
+html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
+@keyframes cz-fade-out{to{opacity:0}}
+@keyframes cz-fade-in{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+  .cz-tab-indicator,.site-header .desktop-nav a,.mobile-dock a{transition:none}
+  html.cz-crossfade::view-transition-group(*),html.cz-crossfade::view-transition-old(*),html.cz-crossfade::view-transition-new(*){animation-duration:0s}
+}

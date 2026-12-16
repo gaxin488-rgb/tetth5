@@ -789,14 +789,43 @@
     document.querySelectorAll('[data-favorite]').forEach(button => button.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFavorite(button.dataset.favorite, button); }));
   }
 
-  // Subtle route-entry animation; never animate the video player or delay navigation.
+  // Smooth tab navigation: native crossfade with an immediate-render fallback.
   let lastRenderedRoute = null;
   let routeAnimation = null;
-  function animateRouteEntry(name, hash) {
+  let routeTransition = null;
+  let routeEpoch = 0;
+  const tabRoutes = new Set(['home', 'browse', 'genres', 'favorites', 'search']);
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function updateTabIndicators() {
+    document.querySelectorAll('.desktop-nav, .mobile-dock').forEach(nav => {
+      let indicator = nav.querySelector('.cz-tab-indicator');
+      const selected = nav.querySelector('[data-nav][aria-current="page"]');
+      if (!indicator) {
+        indicator = document.createElement('span');
+        indicator.className = 'cz-tab-indicator';
+        indicator.setAttribute('aria-hidden', 'true');
+        indicator.hidden = true;
+        nav.append(indicator);
+      }
+      if (!selected || !nav.getClientRects().length) {
+        indicator.hidden = true;
+        return;
+      }
+      const track = nav.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      const width = Math.max(16, tab.width - 22);
+      indicator.style.width = width + 'px';
+      indicator.style.transform = 'translateX(' + (tab.left - track.left + (tab.width - width) / 2) + 'px)';
+      indicator.hidden = false;
+    });
+  }
+
+  function animateRouteEntry(name, hash, nativeTransition) {
     const changed = lastRenderedRoute !== null && lastRenderedRoute !== hash;
     lastRenderedRoute = hash;
-    if (!changed || name === 'watch' || typeof app.animate !== 'function' ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!changed || nativeTransition || name === 'watch' || reduceMotion() ||
+        typeof app.animate !== 'function') return;
     routeAnimation = app.animate(
       [{ opacity: 0.72, transform: 'translateY(4px)' },
        { opacity: 1, transform: 'translateY(0)' }],
@@ -804,16 +833,60 @@
     );
   }
 
-  function route() {
-    if (location.hash === '#app') { app.focus(); return; }
-    if (routeAnimation) { routeAnimation.cancel(); routeAnimation = null; }
+  function renderRoute(hash, nativeTransition = false) {
     window.scrollTo(0,0); closePanels();
-    const hash = location.hash.slice(1) || 'home'; const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
+    const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
     const episode = Number(decodeURIComponent(rawEpisode || '')) || 0;
     document.querySelectorAll('[data-nav]').forEach(a => { const selected=a.dataset.nav === (name === 'browse' ? value : name); a.classList.toggle('active', selected); if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current'); });
     if (name === 'home') home(value || 1); else if (name === 'browse') browse(value || 'all'); else if (name === 'genres') browse('all', true, value); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
-    animateRouteEntry(name, hash);
+    updateTabIndicators();
+    animateRouteEntry(name, hash, nativeTransition);
   }
+
+  function route() {
+    if (location.hash === '#app') { app.focus(); return; }
+    const hash = location.hash.slice(1) || 'home';
+    const epoch = ++routeEpoch;
+    if (routeAnimation) { routeAnimation.cancel(); routeAnimation = null; }
+    // A second click must not wait for, or replay, an older transition.
+    if (routeTransition) {
+      routeTransition.skipTransition();
+      routeTransition = null;
+      document.documentElement.classList.remove('cz-crossfade');
+      renderRoute(hash);
+      return;
+    }
+    const from = lastRenderedRoute?.split('/')[0];
+    const to = hash.split('/')[0];
+    if (!tabRoutes.has(from) || !tabRoutes.has(to) || lastRenderedRoute === hash ||
+        reduceMotion() || typeof document.startViewTransition !== 'function' ||
+        document.visibilityState !== 'visible') {
+      renderRoute(hash);
+      return;
+    }
+    const root = document.documentElement;
+    root.classList.add('cz-crossfade');
+    let transition;
+    try {
+      transition = document.startViewTransition(() => {
+        if (epoch === routeEpoch) renderRoute(hash, true);
+      });
+    } catch {
+      root.classList.remove('cz-crossfade');
+      renderRoute(hash);
+      return;
+    }
+    routeTransition = transition;
+    transition.ready.catch(() => {});
+    transition.finished.catch(error => console.error(error)).finally(() => {
+      if (routeTransition === transition) {
+        routeTransition = null;
+        root.classList.remove('cz-crossfade');
+      }
+    });
+  }
+
+  window.addEventListener('resize', updateTabIndicators, {passive:true});
 
   function closePanels() { searchPanel.hidden = true; document.querySelector('#searchToggle').setAttribute('aria-expanded','false'); }
   function updateSuggestions() {
