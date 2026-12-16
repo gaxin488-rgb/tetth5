@@ -789,13 +789,30 @@
     document.querySelectorAll('[data-favorite]').forEach(button => button.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); toggleFavorite(button.dataset.favorite, button); }));
   }
 
+  // Subtle route-entry animation; never animate the video player or delay navigation.
+  let lastRenderedRoute = null;
+  let routeAnimation = null;
+  function animateRouteEntry(name, hash) {
+    const changed = lastRenderedRoute !== null && lastRenderedRoute !== hash;
+    lastRenderedRoute = hash;
+    if (!changed || name === 'watch' || typeof app.animate !== 'function' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    routeAnimation = app.animate(
+      [{ opacity: 0.72, transform: 'translateY(4px)' },
+       { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 200, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'none' }
+    );
+  }
+
   function route() {
     if (location.hash === '#app') { app.focus(); return; }
+    if (routeAnimation) { routeAnimation.cancel(); routeAnimation = null; }
     window.scrollTo(0,0); closePanels();
     const hash = location.hash.slice(1) || 'home'; const [name, raw, rawEpisode] = hash.split('/'); const value = decodeURIComponent(raw || '');
     const episode = Number(decodeURIComponent(rawEpisode || '')) || 0;
     document.querySelectorAll('[data-nav]').forEach(a => { const selected=a.dataset.nav === (name === 'browse' ? value : name); a.classList.toggle('active', selected); if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current'); });
     if (name === 'home') home(value || 1); else if (name === 'browse') browse(value || 'all'); else if (name === 'genres') browse('all', true, value); else if (name === 'movie') detail(value); else if (name === 'watch') watch(value, episode); else if (name === 'favorites') favorites(); else if (name === 'search') searchResults(value); else notFound();
+    animateRouteEntry(name, hash);
   }
 
   function closePanels() { searchPanel.hidden = true; document.querySelector('#searchToggle').setAttribute('aria-expanded','false'); }
