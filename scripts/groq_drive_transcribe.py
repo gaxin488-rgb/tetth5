@@ -578,6 +578,170 @@ OUT_DIR = Path("subtitles/ja-groq")
 COOLDOWN_FALLBACK_SEC = float(os.environ.get("COOLDOWN_FALLBACK_SEC", "8"))
 MAX_GROQ_WAIT_SEC = float(os.environ.get("MAX_GROQ_WAIT_SEC", "180"))
 
+# Per-series audio normalization, confidence filtering, and local VAD profiles
+DRAMA_SOFT_PREFIXES = {
+    "JUQ", "JUY", "JUL", "JUR", "JUX", "JUFD", "JUFE", "ADN", "SHKD", "RBD", "ATID",
+    "NSPS", "MDON", "ROE", "ACHJ", "VENU", "URE", "PRED", "IPX", "IPZ", "IPZZ",
+    "MEYD", "MDYD", "MIAA", "MIAB", "MIAD", "MIDD", "MIDE", "MIDV", "MIDA", "MIMK", "MIRD",
+    "SONE", "SSIS", "SSNI", "SNIS", "SNOS", "STARS", "START", "STAR", "DLDSS", "FSDSS",
+    "ABW", "ABP", "ABF", "ABS", "CAWD", "CAWB", "EBOD", "EBWH", "DASD", "DASS",
+    "PPPD", "PPPE", "WAAA", "DPMI", "SOE", "ONED", "MNGS", "DSOD", "CJOD", "VAGU",
+    "KAWD", "PGD", "RKI", "WANZ", "BBI", "HND", "MIKR", "XVSR", "LULU", "NGOD",
+    "FNS", "PFES", "MVSD",
+}
+TALK_AMATEUR_PREFIXES = {
+    "390JAC", "200GANA", "GANA", "259LUXU", "SIRO", "MIUM", "FC2", "GVG", "GVH", "DANDY",
+    "NHDTC", "SVFLA", "CLUB", "HMN", "DVMM", "PRWF", "AARM", "AVSA", "HAWA",
+    "1PON", "CARIB", "CARIBPR", "PACO", "10MU", "HEYZO", "SDDE", "MRSS", "JYMA",
+}
+LOW_DIALOGUE_PREFIXES = {
+    "ANKK", "MISM", "DNJR", "DDFF", "TYSF", "HUBLK", "MDHR", "DMDG", "HMGL",
+    "BONU", "BRK", "FP", "KV", "INU", "VDD", "REAL", "DDT", "SORA", "PKPR",
+    "CND", "DCOL", "DGL", "GNI", "BDD", "BF", "FCT", "MNSE", "MVG", "VICD",
+}
+
+PROFILES = {
+    "drama_soft": {
+        "af": "highpass=f=70,dynaudnorm=p=0.9:m=6:s=10",
+        "vad_threshold": 0.14,
+        "min_speech_ms": 120,
+        "min_silence_ms": 400,
+        "speech_pad_ms": 450,
+        "no_speech_max": 0.80,
+        "log_prob_min": -1.20,
+        "compression_max": 2.4,
+        "min_cues_per_min": 2.5,
+        "min_cues_floor": 60,
+    },
+    "talk_amateur": {
+        "af": "highpass=f=85,dynaudnorm=p=0.9:m=10:s=5",
+        "vad_threshold": 0.22,
+        "min_speech_ms": 150,
+        "min_silence_ms": 450,
+        "speech_pad_ms": 350,
+        "no_speech_max": 0.72,
+        "log_prob_min": -1.00,
+        "compression_max": 2.4,
+        "min_cues_per_min": 2.0,
+        "min_cues_floor": 50,
+    },
+    "low_dialogue": {
+        "af": "highpass=f=80,dynaudnorm=p=0.9:m=5:s=12",
+        "vad_threshold": 0.10,
+        "min_speech_ms": 100,
+        "min_silence_ms": 350,
+        "speech_pad_ms": 500,
+        "no_speech_max": 0.85,
+        "log_prob_min": -1.30,
+        "compression_max": 2.5,
+        "min_cues_per_min": 1.2,
+        "min_cues_floor": 45,
+    },
+    "default": {
+        "af": "highpass=f=80,dynaudnorm=p=0.9:m=8:s=8",
+        "vad_threshold": 0.15,
+        "min_speech_ms": 120,
+        "min_silence_ms": 400,
+        "speech_pad_ms": 400,
+        "no_speech_max": 0.80,
+        "log_prob_min": -1.20,
+        "compression_max": 2.4,
+        "min_cues_per_min": 2.0,
+        "min_cues_floor": 55,
+    },
+}
+BOOST_FALLBACK_AF = "highpass=f=60,lowpass=f=7500,dynaudnorm=p=0.92:m=12:s=8"
+
+HALLUCINATION_RE = re.compile(
+    r"^(?:ご視聴ありがとうございました|ご視聴ありがとうございまし|"
+    r"チャンネル登録(?:を)?よろしくお願(?:い)?します|高評価(?:を)?よろしくお願(?:い)?します|"
+    r"おやすみなさい|お疲れ様でした|最後までご覧いただきありがとうございました|"
+    r"ご覧いただきありがとうございました|字幕(?:作成|制作).*|"
+    r"MBC 뉴스|시청해 주셔서 감사합니다)[。!！?？…・\s]*$"
+)
+ONLY_PUNCT_RE = re.compile(r"^[\s。、.,!！?？…・ー〜~♪♫♥♡]+$")
+REPEAT_CHAR_RE = re.compile(r"(.{1,4})\1{6,}")
+
+
+def detect_profile(code: str) -> tuple[str, dict]:
+    m = re.match(r"^([A-Z0-9]+?)-", (code or "").strip().upper())
+    pref = m.group(1) if m else ""
+    if pref in DRAMA_SOFT_PREFIXES:
+        return "drama_soft", PROFILES["drama_soft"]
+    if pref in TALK_AMATEUR_PREFIXES:
+        return "talk_amateur", PROFILES["talk_amateur"]
+    if pref in LOW_DIALOGUE_PREFIXES:
+        return "low_dialogue", PROFILES["low_dialogue"]
+    return "default", PROFILES["default"]
+
+
+def clean_text(raw: str) -> str:
+    text = re.sub(r"\s+", " ", str(raw or "")).strip()
+    if not text or ONLY_PUNCT_RE.match(text) or HALLUCINATION_RE.match(text):
+        return ""
+    if REPEAT_CHAR_RE.search(text):
+        return ""
+    return text
+
+
+def filter_chunk_segments(
+    raw_segs: list[dict],
+    offset: float,
+    chunk_sec: float,
+    duration: float,
+    prof: dict,
+    *,
+    relaxed: bool = False,
+    prev_text: str = "",
+    repeat_cnt: int = 0,
+    last_st: float = -999.0,
+) -> tuple[list[tuple[float, float, str]], str, int, float]:
+    no_speech_max = 0.90 if relaxed else float(prof.get("no_speech_max", 0.80))
+    log_prob_min = -1.45 if relaxed else float(prof.get("log_prob_min", -1.20))
+    compression_max = 2.6 if relaxed else float(prof.get("compression_max", 2.4))
+    cutoff = offset + chunk_sec
+
+    kept: list[tuple[float, float, str]] = []
+    cur_prev = prev_text
+    cur_rep = repeat_cnt
+    cur_last_st = last_st
+
+    for seg in raw_segs:
+        text = clean_text(seg.get("text"))
+        if not text:
+            continue
+        no_speech = seg.get("no_speech_prob")
+        if no_speech is not None and float(no_speech) > no_speech_max:
+            continue
+        avg_lp = seg.get("avg_logprob")
+        if avg_lp is not None and float(avg_lp) < log_prob_min:
+            continue
+        comp = seg.get("compression_ratio")
+        if comp is not None and float(comp) > compression_max:
+            continue
+
+        st = offset + max(0.0, float(seg.get("start") or 0.0))
+        en = offset + max(float(seg.get("start") or 0.0) + 0.1, float(seg.get("end") or (float(seg.get("start") or 0.0) + 1.0)))
+        if offset > 0 and st < offset + 0.5:
+            continue
+        if offset + chunk_sec < duration and st >= cutoff:
+            continue
+
+        if text == cur_prev:
+            if abs(st - cur_last_st) < 2.0:
+                continue
+            cur_rep += 1
+            if cur_rep >= 3:
+                continue
+        else:
+            cur_rep = 0
+            cur_prev = text
+
+        cur_last_st = st
+        kept.append((st, max(en, st + 0.2), text))
+
+    return kept, cur_prev, cur_rep, cur_last_st
+
 
 class RateLimitRestError(RuntimeError):
     pass
@@ -736,36 +900,78 @@ class GroqPool:
                 print(f"  [LOCAL INIT FAIL] {e}", flush=True)
         return self._local_model
 
-    def _transcribe_local(self, mp3_path: Path) -> list[dict] | None:
+    def _transcribe_local(self, mp3_path: Path, prof: dict | None = None) -> list[dict] | None:
         if not self.fallback_model:
             return None
         model = self._get_local_model()
         if model is None:
             return None
+        p = prof or PROFILES["default"]
         t0 = time.time()
-        segments_iter, _ = model.transcribe(
-            str(mp3_path),
-            language="ja",
-            beam_size=1,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 500},
-            condition_on_previous_text=False,
-            no_speech_threshold=0.6,
-        )
-        segs = [
-            {"start": float(s.start), "end": float(s.end), "text": (s.text or "").strip()}
-            for s in segments_iter
-            if (s.text or "").strip()
-        ]
+
+        def _run(use_vad: bool) -> list[dict]:
+            kwargs = {
+                "language": "ja",
+                "beam_size": 1,
+                "condition_on_previous_text": False,
+                "repetition_penalty": 1.08,
+                "compression_ratio_threshold": float(p.get("compression_max", 2.4)),
+            }
+            if use_vad:
+                kwargs.update(
+                    vad_filter=True,
+                    vad_parameters={
+                        "threshold": float(p.get("vad_threshold", 0.15)),
+                        "min_speech_duration_ms": int(p.get("min_speech_ms", 120)),
+                        "min_silence_duration_ms": int(p.get("min_silence_ms", 400)),
+                        "speech_pad_ms": int(p.get("speech_pad_ms", 400)),
+                    },
+                    no_speech_threshold=float(p.get("no_speech_max", 0.80)),
+                    log_prob_threshold=float(p.get("log_prob_min", -1.20)),
+                )
+            else:
+                kwargs.update(
+                    vad_filter=False,
+                    no_speech_threshold=0.88,
+                    log_prob_threshold=-1.35,
+                )
+            segments_iter, _ = model.transcribe(str(mp3_path), **kwargs)
+            return [
+                {
+                    "start": float(s.start),
+                    "end": float(s.end),
+                    "text": clean_text(s.text),
+                    "no_speech_prob": float(getattr(s, "no_speech_prob", 0.0) or 0.0),
+                    "avg_logprob": float(getattr(s, "avg_logprob", 0.0) or 0.0),
+                    "compression_ratio": float(getattr(s, "compression_ratio", 1.0) or 1.0),
+                }
+                for s in segments_iter
+                if clean_text(s.text)
+            ]
+
+        segs = _run(use_vad=True)
+        try:
+            dur_min = get_duration(mp3_path) / 60.0
+        except Exception:
+            dur_min = CHUNK_SEC / 60.0
+        min_local = max(4, int(dur_min * float(p.get("min_cues_per_min", 2.0)) * 0.6))
+        if dur_min >= 3.0 and len(segs) < min_local:
+            print(
+                f"    [LOCAL RETRY NO-VAD] {mp3_path.name}: {len(segs)} < {min_local} cues ({dur_min:.1f}m)",
+                flush=True,
+            )
+            segs2 = _run(use_vad=False)
+            if len(segs2) > len(segs):
+                segs = segs2
         print(
             f"    [LOCAL {self.fallback_model}] {mp3_path.name} -> {len(segs)} segs in {time.time()-t0:.1f}s",
             flush=True,
         )
         return segs
 
-    def transcribe_chunk(self, mp3_path: Path) -> list[dict]:
+    def transcribe_chunk(self, mp3_path: Path, prof: dict | None = None) -> list[dict]:
         if not self.slots:
-            local_segs = self._transcribe_local(mp3_path)
+            local_segs = self._transcribe_local(mp3_path, prof=prof)
             if local_segs is not None:
                 return local_segs
             raise RuntimeError("No GROQ_API_KEYS and no local faster-whisper fallback available")
@@ -788,7 +994,7 @@ class GroqPool:
                         f"    [FALLBACK] All Groq slots cooling down ({wait:.0f}s), using local '{self.fallback_model}'...",
                         flush=True,
                     )
-                    local_segs = self._transcribe_local(mp3_path)
+                    local_segs = self._transcribe_local(mp3_path, prof=prof)
                     if local_segs is not None:
                         return local_segs
                 if wait > MAX_GROQ_WAIT_SEC:
@@ -835,7 +1041,7 @@ class GroqPool:
                 print(f"    [ERR] retry {error_attempts}: {e}", flush=True)
                 time.sleep(min(5 * error_attempts, 30))
 
-        local_segs = self._transcribe_local(mp3_path)
+        local_segs = self._transcribe_local(mp3_path, prof=prof)
         if local_segs is not None:
             return local_segs
         raise RuntimeError(f"Failed to transcribe chunk {mp3_path.name} after retries")
@@ -1099,50 +1305,92 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
         print(f"[WARN] {code} ({folder_ids[0]}): no .mp3/.mp4 found", flush=True)
         return False
 
+    prof_name, prof = detect_profile(code)
     t0 = time.time()
-    print(f"[START] {code} -> Drive file: {media['name']} ({int(media.get('size') or 0)/1048576:.1f} MB)", flush=True)
+    print(
+        f"[START] {code} [profile={prof_name}] -> Drive file: {media['name']} ({int(media.get('size') or 0)/1048576:.1f} MB)",
+        flush=True,
+    )
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         raw_path = tmp_dir / media["name"]
         download_drive_file(token, media["id"], raw_path)
 
         duration = get_duration(raw_path)
-        print(f"  Duration: {duration/60:.1f} min", flush=True)
+        print(f"  Duration: {duration/60:.1f} min | af={prof['af']}", flush=True)
 
-        all_segs = []
+        def _extract_chunk(dest: Path, start_sec: float, length_sec: float, af_filter: str):
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
+                    "-ss", f"{start_sec:.3f}", "-t", f"{length_sec:.3f}",
+                    "-i", str(raw_path),
+                    "-vn", "-af", af_filter, "-ac", "1", "-ar", "16000", "-b:a", "48k",
+                    str(dest),
+                ],
+                check=True,
+            )
+
+        all_segs: list[tuple[float, float, str]] = []
+        prev_text = ""
+        repeat_cnt = 0
+        last_st = -999.0
+        boost_retries = 0
         offset = 0.0
         chunk_idx = 0
         while offset < duration:
             chunk_idx += 1
             chunk_len = min(CHUNK_SEC + OVERLAP_SEC, duration - offset)
             chunk_mp3 = tmp_dir / f"chunk_{chunk_idx:03d}.mp3"
-            subprocess.run(
-                [
-                    "ffmpeg", "-y", "-nostdin", "-loglevel", "error",
-                    "-ss", f"{offset:.3f}", "-t", f"{chunk_len:.3f}",
-                    "-i", str(raw_path),
-                    "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k",
-                    str(chunk_mp3),
-                ],
-                check=True,
+            _extract_chunk(chunk_mp3, offset, chunk_len, prof["af"])
+            segs = pool.transcribe_chunk(chunk_mp3, prof=prof)
+
+            kept, n_prev, n_rep, n_last = filter_chunk_segments(
+                segs, offset, CHUNK_SEC, duration, prof,
+                relaxed=False, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
             )
-            segs = pool.transcribe_chunk(chunk_mp3)
-            cutoff = offset + CHUNK_SEC
-            for seg in segs:
-                text = str(seg.get("text") or "").strip()
-                if not text:
-                    continue
-                st = offset + float(seg.get("start") or 0.0)
-                en = offset + float(seg.get("end") or st + 1.0)
-                if offset > 0 and st < offset + 0.5:
-                    continue
-                if offset + CHUNK_SEC < duration and st >= cutoff:
-                    continue
-                if all_segs and all_segs[-1][2] == text and abs(st - all_segs[-1][0]) < 2.0:
-                    continue
-                all_segs.append((st, max(en, st + 0.2), text))
-            print(f"  Chunk {chunk_idx}: {offset/60:.1f}-{(offset+chunk_len)/60:.1f}m -> {len(segs)} segs", flush=True)
+
+            chunk_min = chunk_len / 60.0
+            chunk_target = max(4, int(chunk_min * float(prof["min_cues_per_min"]) * 0.6))
+            note = ""
+            if chunk_min >= 3.0 and len(kept) < chunk_target and len(segs) > len(kept):
+                kept_r, nr_prev, nr_rep, nr_last = filter_chunk_segments(
+                    segs, offset, CHUNK_SEC, duration, prof,
+                    relaxed=True, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
+                )
+                if len(kept_r) > len(kept):
+                    kept, n_prev, n_rep, n_last = kept_r, nr_prev, nr_rep, nr_last
+                    note = " [relaxed]"
+
+            if chunk_len >= 300.0 and len(kept) <= 2 and boost_retries < 2:
+                boost_retries += 1
+                boost_mp3 = tmp_dir / f"chunk_{chunk_idx:03d}_boost.mp3"
+                _extract_chunk(boost_mp3, offset, chunk_len, BOOST_FALLBACK_AF)
+                segs_b = pool.transcribe_chunk(boost_mp3, prof=prof)
+                kept_b, nb_prev, nb_rep, nb_last = filter_chunk_segments(
+                    segs_b, offset, CHUNK_SEC, duration, prof,
+                    relaxed=True, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
+                )
+                if len(kept_b) > len(kept):
+                    kept, n_prev, n_rep, n_last = kept_b, nb_prev, nb_rep, nb_last
+                    note = f" [boost-retry:{len(segs_b)}->{len(kept)}]"
+                else:
+                    note = f"{note} [boost-no-gain]"
+
+            all_segs.extend(kept)
+            prev_text, repeat_cnt, last_st = n_prev, n_rep, n_last
+            print(
+                f"  Chunk {chunk_idx}: {offset/60:.1f}-{(offset+chunk_len)/60:.1f}m -> raw={len(segs)} kept={len(kept)}{note}",
+                flush=True,
+            )
             offset += CHUNK_SEC
+
+        if len(all_segs) < 5:
+            print(
+                f"[WARN] {code} [profile={prof_name}]: only {len(all_segs)} valid cues after filtering -> skipping write/upload",
+                flush=True,
+            )
+            return False
 
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         lines = []
@@ -1154,7 +1402,12 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
             nd = Path(new_srts_dir)
             nd.mkdir(parents=True, exist_ok=True)
             (nd / out_srt.name).write_text(out_srt.read_text(encoding="utf-8"), encoding="utf-8")
-        print(f"[DONE] {code} -> {out_srt} ({len(all_segs)} cues) in {time.time()-t0:.1f}s", flush=True)
+        cues_per_min = len(all_segs) / max(duration / 60.0, 0.1)
+        span_min = all_segs[-1][1] / 60.0 if all_segs else 0.0
+        print(
+            f"[DONE] {code} [profile={prof_name}] -> {out_srt} ({len(all_segs)} cues | {cues_per_min:.1f} cues/m | span={span_min:.1f}m) in {time.time()-t0:.1f}s",
+            flush=True,
+        )
         for fid in folder_ids:
             upload_srt_to_drive(fid, out_srt)
         return True
