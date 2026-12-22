@@ -128,9 +128,14 @@ const scrollEvent={target:wheel.event.target,deltaMode:0,deltaY:100,ctrlKey:fals
 wheel.docEvents.wheel(scrollEvent);
 wheel.advance(16);
 assert.equal(wheel.canvas().hidden,false);
-assert.deepEqual(wheel.gradient(),[51,-29,51,66]);
-const wheelRear=wheel.filledPaths()[0][0];
-assert.ok(Math.abs(wheelRear[1]-51)>12); // larger only for wheel trails // downward -> wake above center
+assert.equal(wheel.gradient(),undefined); // wheel draws stars, not the comet ribbon
+assert.equal(wheel.filledPaths().length,3);
+const starCenterY=shape=>shape.reduce((sum,cmd)=>sum+cmd[2],0)/shape.length;
+for (const shape of wheel.filledPaths()) {
+  assert.equal(shape.length,10); // five points, five inner corners
+  assert.ok(starCenterY(shape)<66);
+}
+assert.ok(Math.max(...wheel.filledPaths()[0].map(p=>p[2]))-Math.min(...wheel.filledPaths()[0].map(p=>p[2]))>20);
 assert.equal(wheel.lastAnimation()[1].translate,'0 5px');
 assert.equal(wheel.visual.style.top,'50px');
 assert.equal(wheel.frames.size,1);
@@ -138,7 +143,8 @@ wheel.docEvents.wheel(scrollEvent);
 assert.equal(wheel.animations(),1); // rapid wheel pulses throttled
 wheel.docEvents.wheel({...scrollEvent,deltaY:-100});
 wheel.advance(16);
-assert.deepEqual(wheel.gradient(),[51,161,51,66]); // upward -> wake below center
+assert.equal(wheel.filledPaths().length,6);
+for(const shape of wheel.filledPaths().slice(-3)) assert.ok(starCenterY(shape)>66); // upward -> stars below center
 assert.equal(wheel.lastAnimation()[1].translate,'0 -5px');
 assert.equal(wheel.animations(),2);
 wheel.docEvents.wheel({...scrollEvent,ctrlKey:true});

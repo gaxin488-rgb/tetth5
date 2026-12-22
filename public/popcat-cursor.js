@@ -78,6 +78,35 @@
     out.push(points[points.length-1]);
     return out;
   }
+  // Scroll-only five-point stars. They drift away from the cursor and fade;
+  // the native wheel scroll and the normal pointer comet stay unchanged.
+  function drawWheelStars(ctx, now, center) {
+    const elapsed=Math.max(0,now-wheelAt), life=trailLifetime();
+    const fade=Math.max(0,1-elapsed/life);
+    const drift=reduced.matches ? 0 : elapsed*.075;
+    const scale=1+Math.min(.3,(wheelDistance-95)/400);
+    const stars=[
+      {side:0,back:.22,r:13,color:'#e5faff',glow:'#42bdff',alpha:1},
+      {side:-15,back:.43,r:8,color:'#b59aff',glow:'#9060ff',alpha:.86},
+      {side:16,back:.60,r:7,color:'#95d8ff',glow:'#4b9bff',alpha:.70}
+    ];
+    for (const star of stars) {
+      const cx=center.x+star.side, cy=center.y-wheelDir*(wheelDistance*star.back+drift);
+      const radius=star.r*scale*(.85+.15*fade);
+      const rotation=-Math.PI/2+(reduced.matches?0:wheelDir*elapsed*.0012);
+      ctx.globalAlpha=fade*star.alpha;
+      ctx.shadowColor=star.glow;ctx.shadowBlur=9;
+      ctx.fillStyle=star.color;
+      ctx.beginPath();
+      for (let k=0;k<10;k++) {
+        const angle=rotation+k*Math.PI/5, r=k%2===0?radius:radius*.46;
+        const px=cx+Math.cos(angle)*r, py=cy+Math.sin(angle)*r;
+        if (k===0) ctx.moveTo(px,py);else ctx.lineTo(px,py);
+      }
+      ctx.closePath();ctx.fill();
+    }
+    ctx.globalAlpha=1;ctx.shadowBlur=0;
+  }
   function renderTrail(now) {
     trailFrame = null;
     const life=trailLifetime();
@@ -88,6 +117,12 @@
     }
     const ctx=trailCtx, curve=smoothTrail(trailPoints);
     ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
+    if (wheelTrail) {
+      drawWheelStars(ctx,now,curve[curve.length-1]);
+      trailCanvas.hidden=false;
+      trailFrame=window.requestAnimationFrame(renderTrail);
+      return;
+    }
     // A cool comet has a broad, soft violet wake and a fine cyan core.
     // Both share the same smoothed path; no detached star or particles.
     const first=curve[0], last=curve[curve.length-1];
@@ -121,7 +156,7 @@
     // A long triangular wake: wide at the oldest end and continuously narrower
     // toward the cat. Scale width with path length to avoid short, wide blobs.
     const length=curve.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-curve[i].x,p.y-curve[i].y),0);
-    const baseRadius=wheelTrail ? Math.min(22,Math.max(5.6,length*.13)) : Math.min(14,Math.max(2.4,length*.095));
+    const baseRadius=Math.min(14,Math.max(2.4,length*.095));
     const rearWake=u=>baseRadius*(1-u)+.3*u;
     ribbon(rearWake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
       [.64,'rgba(113,99,255,.46)'],[.88,'rgba(32,174,255,.58)'],[1,'rgba(101,224,255,.88)']],
@@ -155,7 +190,7 @@
     }
   }
   // Wheel events are decoration only: never intercept or replace native scroll.
-  let wheelAt=-Infinity, wheelBounceAt=-Infinity, wheelDir=0;
+  let wheelAt=-Infinity, wheelBounceAt=-Infinity, wheelDir=0, wheelDistance=95;
   function wheelEffect(event) {
     if (!shown || !allowed(event.target) || event.ctrlKey || !Number.isFinite(event.deltaY) || event.deltaY===0) return;
     const now=performance.now(), direction=Math.sign(event.deltaY);
@@ -164,8 +199,8 @@
     wheelAt=now; wheelDir=direction;
     const unit=event.deltaMode===1 ? 16 : event.deltaMode===2 ? window.innerHeight : 1;
     const distance=Math.max(95,Math.min(225,Math.abs(event.deltaY)*unit*.95));
-    // Make a short vertical wake behind the stationary visual center.
-    // A downward wheel points the comet downward and leaves the wake above.
+    // Store the direction and reach for the star animation and its cleanup.
+    wheelDistance=distance;
     const px=x+16, py=y+16, age=Math.min(150,trailLifetime()*.55);
     wheelTrail=true;
     trailPoints=Array.from({length:9},(_,i)=>{const u=i/8;return {
