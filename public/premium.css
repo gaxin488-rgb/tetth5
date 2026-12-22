@@ -380,3 +380,15 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
 @media (any-pointer:fine){
   body.cz-popcat-active,body.cz-popcat-active *{cursor:none!important}
 }
+
+/* The closed source is a full-cat image; crop to the head and mirror it to
+   match the open cursor's orientation without changing its hit position. */
+#cz-popcat-cursor[data-closed=true]{
+  width:44px;
+  height:44px;
+  margin-inline-start:-6px;
+  margin-top:-2px;
+  transform:scaleX(-1);
+  transform-origin:center;
+  clip-path:polygon(0 0,100% 0,100% 48%,80% 57%,62% 60%,45% 61%,29% 58%,14% 48%,0 43%);
+}

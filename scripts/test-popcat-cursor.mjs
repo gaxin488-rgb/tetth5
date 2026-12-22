@@ -5,20 +5,22 @@ const source = await readFile(new URL('../public/popcat-cursor.js',import.meta.u
 const run = ({fine=true,reduced=false,forced=false}={}) => {
   class Element { constructor(native=false){this.native=native;} closest(){return this.native?this:null;} }
   const docEvents = {}, winEvents={}, classes=new Set(), mediaEvents={};
-  let visual, animationCount=0, cancelled=0;
+  let visual, animationCount=0, cancelled=0, now=0, nextTimer=0;
+  const timers=new Map();
   class FakeImage extends Element {
-    constructor(){super();this.style={};visual=this;}
+    constructor(width){super();this.style={};this.dataset={};if(width===32)visual=this;}
     setAttribute(){}
-    set src(value){assert.match(value,/^data:image\/png;base64,/);this.onload();}
+    set src(value){assert.match(value,/^data:image\/png;base64,/);this._src=value;this.onload?.();}
+    get src(){return this._src;}
     animate(){animationCount++;return {cancel(){cancelled++;}};}
   }
   const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){assert.equal(n,visual)}};
   const doc={body,hidden:false,fullscreenElement:null,addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
   const queries={'(any-pointer: fine)':fine,'(prefers-reduced-motion: reduce)':reduced,'(forced-colors: active)':forced};
   const win={matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
-  runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element});
+  runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,winEvents,event,doc,Element,animations:()=>animationCount,canceled:()=>cancelled};
+  return {visual,classes,docEvents,winEvents,event,doc,Element,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
 };
 const r=run();
 assert.equal(r.visual.hidden,true);
@@ -27,8 +29,18 @@ assert.equal(r.visual.hidden,false);
 assert.equal(r.visual.style.left,'35px');
 assert.equal(r.visual.style.top,'50px');
 assert.ok(r.classes.has('cz-popcat-active'));
+const openSrc=r.visual.src;
+assert.equal(r.visual.dataset.closed,'false');
 r.docEvents.pointerdown(r.event);
+assert.equal(r.visual.dataset.closed,'true');
+assert.notEqual(r.visual.src,openSrc);
 assert.equal(r.animations(),1);
+r.winEvents.pointerup(r.event);
+r.advance(100);
+assert.equal(r.visual.dataset.closed,'true');
+r.advance(40);
+assert.equal(r.visual.dataset.closed,'false');
+assert.equal(r.visual.src,openSrc);
 r.docEvents.pointerdown(r.event);
 assert.equal(r.animations(),2);
 assert.equal(r.canceled(),1);
@@ -47,6 +59,9 @@ const still=run({reduced:true});
 still.docEvents.pointerdown(still.event);
 assert.equal(still.visual.hidden,false);
 assert.equal(still.animations(),0);
+assert.equal(still.visual.dataset.closed,'true');
+still.winEvents.pointerup(still.event);
+assert.equal(still.visual.dataset.closed,'false');
 for(const opts of [{fine:false},{forced:true}]){
   const native=run(opts);native.docEvents.pointerdown(native.event);assert.equal(native.visual.hidden,true);
 }
