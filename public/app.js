@@ -305,8 +305,7 @@
     const posters = [featured, ...movies.filter(m => m.slug !== featured.slug)].filter(m => m.poster_url);
     const page = pageSlice(posters, requestedPage);
     app.innerHTML = `<div class="cinema-home cinema-container">
-      ${page.page === 1 ? `<section class="cinema-feature" aria-labelledby="cinemaFeatured">
-        <img class="cinema-feature-art" src="${esc(featured.backdrop_url || featured.poster_url)}" alt="" fetchpriority="high">
+      ${page.page === 1 ? `<section class="cinema-feature" aria-labelledby="cinemaFeatured" style="--cz-feature-image:${esc(`url(${JSON.stringify(featured.backdrop_url || featured.poster_url || '')})`)}">
         <div class="cinema-feature-copy">
           <span class="cinema-kicker"><i aria-hidden="true"></i> TÂM ĐIỂM THƯ VIỆN</span>
           <h1 id="cinemaFeatured">${esc(featured.title)}</h1>

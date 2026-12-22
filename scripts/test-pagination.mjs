@@ -46,6 +46,8 @@ assert.equal(count(app.innerHTML),24);
 assert.match(app.innerHTML,/href="#home\/2"/);
 assert.match(app.innerHTML,/Trang 1\/3/);
 assert.match(app.innerHTML, /class="cinema-feature"/);
+assert.match(app.innerHTML, /style="--cz-feature-image:url\(&quot;[^"]+&quot;\)"/);
+assert.doesNotMatch(app.innerHTML, /class="cinema-feature-art"/);
 go('#home/2');
 assert.doesNotMatch(app.innerHTML, /class="cinema-feature"/);
 assert.equal(count(app.innerHTML),24);
@@ -83,7 +85,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=10-backdrop-matte/);
+assert.match(shell,/premium\.css\?v=11-single-backdrop/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -416,7 +418,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema41-smooth-tabs/);
+assert.match(shell,/app\.js\?v=cinema42-single-backdrop/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
@@ -424,6 +426,7 @@ assert.match(premiumCSS,/\.search-panel,\s*\.mobile-menu,\s*\.cinema-filter-bar,
 assert.match(premiumCSS,/\.watch-recommendation-art\{clip-path:inset\(0 round 5px\)\}/);
 assert.match(premiumCSS,/\.watch-server-btn:not\(\[aria-pressed=true\]\):not\(:hover\)/);
 
-// The photo, shade and grain end inside the outer rounded backdrop clip.
-assert.match(premiumCSS,/--cz-backdrop-edge:1\.5px/);
-assert.match(premiumCSS,/\.cinema-feature-art,\s*\.cinema-feature::before,\s*\.cinema-feature::after\{\s*clip-path:inset\(var\(--cz-backdrop-edge\)/);
+// The hero paints all background layers together without a separate edge.
+assert.match(premiumCSS,/background-image:radial-gradient[^\n]*var\(--cz-feature-image,none\)/);
+assert.match(premiumCSS,/\.cinema-feature::before,\.cinema-feature::after\{content:none\}/);
+assert.doesNotMatch(premiumCSS,/--cz-backdrop-edge/);

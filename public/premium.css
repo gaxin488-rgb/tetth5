@@ -258,20 +258,29 @@ html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
   border-radius:0;
   box-shadow:none;
 }
-
-/* The home backdrop has three composited paint layers (photo, shade and
-   micro-dot texture). Their antialiased edges must not coincide with the
-   outer silhouette. Keep a narrow opaque matte underneath those layers. */
+ 
+/* Home backdrop: draw dots, shading and the image as a single element's
+   background. Only its own border-radius paints the edge; no outline,
+   inset strip, child image clip, pseudo-element clip or compositor seam. */
 .cinema-feature{
-  --cz-backdrop-edge:1.5px;
+  --cz-feature-shade-x:linear-gradient(90deg,#0b0d12fa,#0b0d12dc 24%,#0b0d1260 62%,transparent 95%);
+  --cz-feature-shade-y:linear-gradient(0deg,#0b0d12d9,transparent 60%);
   border:0;
-  background:#0b0d12;
-  /* clip-path already provides the rounded outer clip; don't clip twice. */
-  overflow:visible;
-  clip-path:inset(0 round var(--cz-art-radius));
+  box-shadow:none;
+  clip-path:none;
+  overflow:hidden;
+  border-radius:var(--cz-art-radius);
+  background-color:#0b0d12;
+  background-image:radial-gradient(circle at center,rgba(0,0,0,.46) 0 .55px,transparent .95px),var(--cz-feature-shade-x),var(--cz-feature-shade-y),var(--cz-feature-image,none);
+  background-size:3px 3px,100% 100%,100% 100%,cover;
+  background-position:0 0,center,center,center 45%;
+  background-repeat:repeat,no-repeat,no-repeat,no-repeat;
+  background-clip:border-box;
 }
-.cinema-feature-art,
-.cinema-feature::before,
-.cinema-feature::after{
-  clip-path:inset(var(--cz-backdrop-edge) round calc(var(--cz-art-radius) - var(--cz-backdrop-edge)));
+.cinema-feature::before,.cinema-feature::after{content:none}
+@media(max-width:820px){
+  .cinema-feature{
+    --cz-feature-shade-x:linear-gradient(transparent,transparent);
+    --cz-feature-shade-y:linear-gradient(0deg,#0b0d12f9,#0b0d12ad 40%,#0b0d1220 100%);
+  }
 }
