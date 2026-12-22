@@ -453,7 +453,7 @@ assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\
 assert.match(premiumCSS,/transition-behavior:allow-discrete/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
 
-assert.match(shell,/popcat-cursor\.js\?v=7/);
+assert.match(shell,/popcat-cursor\.js\?v=8/);
 assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
 await import('./test-popcat-cursor.mjs');
 

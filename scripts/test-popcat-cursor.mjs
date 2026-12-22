@@ -7,8 +7,8 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
   const docEvents = {}, winEvents={}, classes=new Set(), mediaEvents={};
   let visual, animationCount=0, cancelled=0, now=0, nextTimer=0;
   const timers=new Map(), frames=new Map(), particles=new Set();
-  let canvas, fills=0, lastGradient, path=[], lastPath=[], colors=[];
-  const ctx={setTransform(){},clearRect(){},createLinearGradient(...args){lastGradient=args;return {addColorStop(offset,color){colors.push([offset,color]);}};},beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},quadraticCurveTo(...args){path.push(['Q',...args]);},closePath(){},fill(){fills++;lastPath=path.slice();}};
+  let canvas, fills=0, lastGradient, path=[], lastPath=[], colors=[], filledPaths=[];
+  const ctx={setTransform(){},clearRect(){},createLinearGradient(...args){lastGradient=args;return {addColorStop(offset,color){colors.push([offset,color]);}};},beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},quadraticCurveTo(...args){path.push(['Q',...args]);},closePath(){},fill(){fills++;lastPath=path.slice();filledPaths.push(lastPath);}};
   class FakeImage extends Element {
     constructor(width){super();this.style={};this.dataset={};if(width===32)visual=this;}
     setAttribute(){}
@@ -22,7 +22,7 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
   const win={innerWidth:1200,innerHeight:800,devicePixelRatio:1,requestAnimationFrame(cb){const id=++nextTimer;frames.set(id,cb);return id;},cancelAnimationFrame(id){frames.delete(id);},matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
   runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,colors:()=>colors,path:()=>lastPath,frames,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
+  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,colors:()=>colors,filledPaths:()=>filledPaths,path:()=>lastPath,frames,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
 };
 const r=run();
 assert.equal(r.visual.hidden,true);
@@ -76,6 +76,13 @@ trail.advance(16);
 assert.equal(trail.particles.size,1);
 assert.equal(trail.canvas().hidden,false);
 assert.equal(trail.fills(),2); // violet wake and cyan core share one path
+const [outerPath,corePath]=trail.filledPaths();
+const halfWidth = shape => Math.max(...shape.filter(cmd=>cmd[0]!=='Q').map(cmd=>Math.abs(cmd[2]-66)));
+assert.ok(halfWidth(outerPath)>5); // broader rear even for a quick two-point move
+assert.ok(halfWidth(outerPath)>2.5*halfWidth(corePath));
+const outerTip=outerPath.find(cmd=>cmd[0]==='Q');
+assert.ok(Math.abs(outerTip[4]-66)<1); // still narrow at the Popcat end
+
 assert.ok(trail.colors().some(([,color])=>color==='rgba(113,99,255,.46)'));
 assert.ok(trail.colors().some(([,color])=>color==='#e5fbff'));
 assert.deepEqual(trail.gradient(),[51,66,71,66]);

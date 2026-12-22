@@ -60,7 +60,11 @@
   }
   // Sample a smooth curve that begins and ends at the actual input points.
   function smoothTrail(points) {
-    if (points.length < 3) return points;
+    if (points.length < 2) return points;
+    if (points.length === 2) {
+      const [a,b]=points;
+      return Array.from({length:9},(_,i)=>{const u=i/8;return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,t:a.t+(b.t-a.t)*u};});
+    }
     const out = [points[0]];
     const mid = (a,b) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2,t:(a.t+b.t)/2});
     for (let i=1;i<points.length-1;i++) {
@@ -116,7 +120,9 @@
       ctx.closePath();ctx.fill();
     }
     const wake = u => 4.8*Math.pow(Math.sin(Math.PI*u),.7)+.7*u;
-    ribbon(wake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
+    // Expand the older (rear) violet wake while keeping the cyan tip and core slim.
+    const rearWake = u => 24*Math.pow(u,.4)*Math.pow(1-u,1.5)+.7*u;
+    ribbon(rearWake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
       [.64,'rgba(113,99,255,.46)'],[.88,'rgba(32,174,255,.58)'],[1,'rgba(101,224,255,.88)']],
       'rgba(85,135,255,.38)','rgba(84,101,255,.75)',8,.80);
     ribbon(u => .38*wake(u)+.6*u, [[0,'rgba(178,111,255,0)'],[.34,'rgba(173,113,255,.4)'],
