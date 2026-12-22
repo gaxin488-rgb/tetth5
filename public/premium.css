@@ -301,3 +301,62 @@ html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
   background-clip:border-box;
 }
 .detail-hero::before{content:none}
+
+/* Animate UI-inspired motion, implemented natively for the current viewer. */
+:root{--cz-motion-ease:cubic-bezier(.22,1,.36,1)}
+.cz-tab-indicator{transition:transform 300ms var(--cz-motion-ease),width 300ms var(--cz-motion-ease)}
+.site-header .desktop-nav a,.mobile-dock a{
+  transition:background-color 220ms var(--cz-motion-ease),color 220ms var(--cz-motion-ease);
+}
+html.cz-crossfade::view-transition-group(root),
+html.cz-crossfade::view-transition-group(cz-tab-indicator){
+  animation-duration:240ms;
+  animation-timing-function:var(--cz-motion-ease);
+}
+
+/* Stagger at most the first 12 cards per bounded grid; no animated backdrop
+   geometry or clipping boundary, and no JS timer holding back the content. */
+@keyframes cz-card-reveal{from{opacity:.55;translate:0 7px}to{opacity:1;translate:0 0}}
+[data-cz-enter]{animation:cz-card-reveal 270ms var(--cz-motion-ease) backwards;animation-delay:calc(var(--cz-card-order,0) * 22ms)}
+[data-cz-enter]:focus-within{animation:none}
+
+/* The menu uses a discrete display transition where supported; older
+   browsers keep the current immediate hide with a short entrance animation. */
+@keyframes cz-menu-enter{from{opacity:0;translate:0 -6px}to{opacity:1;translate:0 0}}
+#searchPanel:not([hidden]){animation:cz-menu-enter 220ms var(--cz-motion-ease)}
+@supports(transition-behavior:allow-discrete){
+  #searchPanel{opacity:1;translate:0 0;transition:opacity 190ms var(--cz-motion-ease),translate 220ms var(--cz-motion-ease),display 220ms allow-discrete}
+  #searchPanel:not([hidden]){animation:none}
+  #searchPanel[hidden]{opacity:0;translate:0 -6px;pointer-events:none}
+  @starting-style{#searchPanel:not([hidden]){opacity:0;translate:0 -6px}}
+}
+
+/* Microinteractions operate on the existing controls, never the video. */
+:where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button,.cinema-actor-menu button,.cinema-page-link,.watch-episode,.watch-server-btn) .cz-icon,
+.site-header .search-toggle>svg{
+  transition:scale 180ms var(--cz-motion-ease);
+}
+:where(.button,.favorite-button,.icon-button,.cinema-actor-menu button,.cinema-page-link,.watch-episode,.watch-server-btn):not(:disabled):not([aria-disabled=true]):active{scale:.96}
+:where(.site-header .desktop-nav a,.mobile-dock a):active .cz-icon{scale:.9}
+.poster-play .cz-icon{scale:.88;transition:scale 230ms var(--cz-motion-ease)}
+.cinema-card:focus-within .poster-play .cz-icon{scale:1}
+@media(hover:hover) and (pointer:fine){
+  :where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button) .cz-icon:hover,
+  :where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button):hover .cz-icon,
+  .site-header .search-toggle:hover>svg{scale:1.08}
+  .cinema-card:hover .poster-play .cz-icon{scale:1}
+}
+@media(prefers-reduced-motion:reduce){
+  [data-cz-enter],#searchPanel:not([hidden]){animation:none}
+  #searchPanel{transition:none;translate:none}
+  #searchPanel[hidden]{translate:none}
+  .cz-tab-indicator,.site-header .desktop-nav a,.mobile-dock a,
+  :where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button,.cinema-actor-menu button,.cinema-page-link,.watch-episode,.watch-server-btn) .cz-icon,
+  .site-header .search-toggle>svg,.poster-play .cz-icon{transition:none}
+  :where(.button,.favorite-button,.icon-button,.cinema-actor-menu button,.cinema-page-link,.watch-episode,.watch-server-btn):active,
+  :where(.site-header .desktop-nav a,.mobile-dock a):active .cz-icon{scale:1}
+  :where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button):hover .cz-icon,
+  :where(.site-header .desktop-nav a,.mobile-dock a,.button,.favorite-button,.icon-button) .cz-icon:hover,
+  .site-header .search-toggle:hover>svg,.poster-play .cz-icon{scale:1}
+  html.cz-crossfade::view-transition-group(*),html.cz-crossfade::view-transition-old(*),html.cz-crossfade::view-transition-new(*){animation-duration:0s}
+}
