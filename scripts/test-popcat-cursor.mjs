@@ -128,7 +128,9 @@ const scrollEvent={target:wheel.event.target,deltaMode:0,deltaY:100,ctrlKey:fals
 wheel.docEvents.wheel(scrollEvent);
 wheel.advance(16);
 assert.equal(wheel.canvas().hidden,false);
-assert.deepEqual(wheel.gradient(),[51,1,51,66]); // downward -> wake above center
+assert.deepEqual(wheel.gradient(),[51,-29,51,66]);
+const wheelRear=wheel.filledPaths()[0][0];
+assert.ok(Math.abs(wheelRear[1]-51)>12); // larger only for wheel trails // downward -> wake above center
 assert.equal(wheel.lastAnimation()[1].translate,'0 5px');
 assert.equal(wheel.visual.style.top,'50px');
 assert.equal(wheel.frames.size,1);
@@ -136,12 +138,18 @@ wheel.docEvents.wheel(scrollEvent);
 assert.equal(wheel.animations(),1); // rapid wheel pulses throttled
 wheel.docEvents.wheel({...scrollEvent,deltaY:-100});
 wheel.advance(16);
-assert.deepEqual(wheel.gradient(),[51,131,51,66]); // upward -> wake below center
+assert.deepEqual(wheel.gradient(),[51,161,51,66]); // upward -> wake below center
 assert.equal(wheel.lastAnimation()[1].translate,'0 -5px');
 assert.equal(wheel.animations(),2);
 wheel.docEvents.wheel({...scrollEvent,ctrlKey:true});
 wheel.docEvents.wheel({...scrollEvent,target:new wheel.Element(true)});
 assert.equal(wheel.animations(),2);
+wheel.docEvents.pointermove({...wheel.event,clientX:65});
+wheel.advance(16);
+assert.deepEqual(wheel.gradient(),[51,66,81,66]); // resume normal mouse trail
+const resumedPaths=wheel.filledPaths();
+const resumedRear=resumedPaths[resumedPaths.length-2][0];
+assert.ok(Math.abs(resumedRear[2]-66)<3);
 wheel.advance(750);
 assert.equal(wheel.canvas().hidden,true);
 const gentle=run({reduced:true});

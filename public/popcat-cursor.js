@@ -32,10 +32,10 @@
   function cancelRelease() { if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null; } }
   // A single tapered ribbon follows the center of the cursor. Its sampled
   // path is smoothed with quadratic interpolation, not separate fixed streaks.
-  let trailCanvas = null, trailCtx = null, trailFrame = null, trailPoints = [];
+  let trailCanvas = null, trailCtx = null, trailFrame = null, trailPoints = [], wheelTrail = false;
   const trailLifetime = () => reduced.matches ? 240 : 680;
   function clearTrail() {
-    trailPoints = [];
+    trailPoints = []; wheelTrail=false;
     if (trailFrame !== null) { window.cancelAnimationFrame(trailFrame); trailFrame = null; }
     if (trailCanvas) trailCanvas.hidden = true;
   }
@@ -121,7 +121,7 @@
     // A long triangular wake: wide at the oldest end and continuously narrower
     // toward the cat. Scale width with path length to avoid short, wide blobs.
     const length=curve.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-curve[i].x,p.y-curve[i].y),0);
-    const baseRadius=Math.min(14,Math.max(2.4,length*.095));
+    const baseRadius=wheelTrail ? Math.min(22,Math.max(5.6,length*.13)) : Math.min(14,Math.max(2.4,length*.095));
     const rearWake=u=>baseRadius*(1-u)+.3*u;
     ribbon(rearWake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
       [.64,'rgba(113,99,255,.46)'],[.88,'rgba(32,174,255,.58)'],[1,'rgba(101,224,255,.88)']],
@@ -140,7 +140,12 @@
     const px=event.clientX+16, py=event.clientY+16, now=performance.now();
     const last=trailPoints[trailPoints.length-1];
     if (last && now-last.t>=trailLifetime()) trailPoints=[];
-    const previous=trailPoints[trailPoints.length-1];
+    let previous=trailPoints[trailPoints.length-1];
+    if (wheelTrail && (!previous || Math.hypot(px-previous.x,py-previous.y)>=1.5)) {
+      trailPoints=previous ? [{x:previous.x,y:previous.y,t:now}] : [];
+      wheelTrail=false;
+      previous=trailPoints[trailPoints.length-1];
+    }
     if (!previous || Math.hypot(px-previous.x,py-previous.y)>=1.5) {
       trailPoints.push({x:px,y:py,t:now});
       if (trailPoints.length>96) trailPoints.shift();
@@ -158,10 +163,11 @@
     if (!changed && now-wheelAt<42) return;
     wheelAt=now; wheelDir=direction;
     const unit=event.deltaMode===1 ? 16 : event.deltaMode===2 ? window.innerHeight : 1;
-    const distance=Math.max(55,Math.min(145,Math.abs(event.deltaY)*unit*.65));
+    const distance=Math.max(95,Math.min(225,Math.abs(event.deltaY)*unit*.95));
     // Make a short vertical wake behind the stationary visual center.
     // A downward wheel points the comet downward and leaves the wake above.
     const px=x+16, py=y+16, age=Math.min(150,trailLifetime()*.55);
+    wheelTrail=true;
     trailPoints=Array.from({length:9},(_,i)=>{const u=i/8;return {
       x:px,y:py-direction*distance*(1-u),t:now-age*(1-u)
     };});
