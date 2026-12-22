@@ -33,7 +33,7 @@
   // A single tapered ribbon follows the center of the cursor. Its sampled
   // path is smoothed with quadratic interpolation, not separate fixed streaks.
   let trailCanvas = null, trailCtx = null, trailFrame = null, trailPoints = [];
-  const trailLifetime = () => reduced.matches ? 240 : 470;
+  const trailLifetime = () => reduced.matches ? 240 : 560;
   function clearTrail() {
     trailPoints = [];
     if (trailFrame !== null) { window.cancelAnimationFrame(trailFrame); trailFrame = null; }
@@ -84,38 +84,44 @@
     }
     const ctx=trailCtx, curve=smoothTrail(trailPoints);
     ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
-    // Build one filled ribbon, with round tip and a continuously tapered tail.
-    // This avoids visible joins or overlapping glowing dots.
-    const left=[], right=[];
-    let tipX=0, tipY=0, tipRadius=0;
-    for (let i=0;i<curve.length;i++) {
-      const p=curve[i], a=curve[Math.max(0,i-1)], b=curve[Math.min(curve.length-1,i+1)];
-      const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1;
-      const fresh=Math.max(0,Math.min(1,1-(now-p.t)/life));
-      const progress=i/(curve.length-1);
-      const radius=1.45*Math.pow(progress,.85)*Math.sqrt(fresh);
-      left.push({x:p.x-dy/d*radius,y:p.y+dx/d*radius});
-      right.push({x:p.x+dy/d*radius,y:p.y-dx/d*radius});
-      if (i===curve.length-1) {tipX=dx/d;tipY=dy/d;tipRadius=radius;}
-    }
+    // A cool comet has a broad, soft violet wake and a fine cyan core.
+    // Both share the same smoothed path; no detached star or particles.
     const first=curve[0], last=curve[curve.length-1];
     const fresh=Math.max(0,1-(now-last.t)/life);
-    ctx.globalAlpha=.82*fresh;
-    ctx.shadowColor='rgba(255,186,92,.55)';
-    ctx.shadowBlur=3;
-    if (Math.hypot(last.x-first.x,last.y-first.y)>4) {
-      const color=ctx.createLinearGradient(first.x,first.y,last.x,last.y);
-      color.addColorStop(0,'rgba(255,186,92,0)');
-      color.addColorStop(.45,'rgba(255,203,124,.6)');
-      color.addColorStop(1,'#ffeac4');
-      ctx.fillStyle=color;
-    } else ctx.fillStyle='rgba(255,216,151,.8)';
-    ctx.beginPath();ctx.moveTo(left[0].x,left[0].y);
-    for (let i=1;i<left.length;i++) ctx.lineTo(left[i].x,left[i].y);
-    const end=right[right.length-1];
-    ctx.quadraticCurveTo(last.x+tipX*tipRadius*1.4,last.y+tipY*tipRadius*1.4,end.x,end.y);
-    for (let i=right.length-2;i>=0;i--) ctx.lineTo(right[i].x,right[i].y);
-    ctx.closePath();ctx.fill();
+    function ribbon(radiusAt, stops, fallback, glow, blur, alpha) {
+      const left=[], right=[];
+      let tipX=0, tipY=0, tipRadius=0;
+      for (let i=0;i<curve.length;i++) {
+        const p=curve[i], a=curve[Math.max(0,i-1)], b=curve[Math.min(curve.length-1,i+1)];
+        const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1;
+        const age=Math.max(0,Math.min(1,1-(now-p.t)/life));
+        const progress=i/(curve.length-1);
+        const radius=radiusAt(progress)*Math.sqrt(age);
+        left.push({x:p.x-dy/d*radius,y:p.y+dx/d*radius});
+        right.push({x:p.x+dy/d*radius,y:p.y-dx/d*radius});
+        if (i===curve.length-1) {tipX=dx/d;tipY=dy/d;tipRadius=radius;}
+      }
+      ctx.globalAlpha=alpha*fresh;
+      ctx.shadowColor=glow; ctx.shadowBlur=blur;
+      if (Math.hypot(last.x-first.x,last.y-first.y)>4) {
+        const color=ctx.createLinearGradient(first.x,first.y,last.x,last.y);
+        for (const [offset,value] of stops) color.addColorStop(offset,value);
+        ctx.fillStyle=color;
+      } else ctx.fillStyle=fallback;
+      ctx.beginPath();ctx.moveTo(left[0].x,left[0].y);
+      for (let i=1;i<left.length;i++) ctx.lineTo(left[i].x,left[i].y);
+      const end=right[right.length-1];
+      ctx.quadraticCurveTo(last.x+tipX*tipRadius*1.4,last.y+tipY*tipRadius*1.4,end.x,end.y);
+      for (let i=right.length-2;i>=0;i--) ctx.lineTo(right[i].x,right[i].y);
+      ctx.closePath();ctx.fill();
+    }
+    const wake = u => 4.8*Math.pow(Math.sin(Math.PI*u),.7)+.7*u;
+    ribbon(wake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
+      [.64,'rgba(113,99,255,.46)'],[.88,'rgba(32,174,255,.58)'],[1,'rgba(101,224,255,.88)']],
+      'rgba(85,135,255,.38)','rgba(84,101,255,.75)',8,.80);
+    ribbon(u => .38*wake(u)+.6*u, [[0,'rgba(178,111,255,0)'],[.34,'rgba(173,113,255,.4)'],
+      [.72,'rgba(84,172,255,.86)'],[1,'#e5fbff']],
+      'rgba(117,200,255,.77)','rgba(49,195,255,.95)',4,.92);
     ctx.globalAlpha=1;
     ctx.shadowBlur=0;
     trailCanvas.hidden=false;
