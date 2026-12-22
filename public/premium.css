@@ -393,28 +393,14 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   clip-path:polygon(0 0,100% 0,100% 48%,80% 57%,62% 60%,45% 61%,29% 58%,14% 48%,0 43%);
 }
 
-/* Slim connected golden trail behind the Popcat, with no star head. */
-.cz-cursor-meteor{
+/* One transparent, click-through layer for the tapered cursor ribbon. */
+#cz-cursor-trail{
   position:fixed;
-  display:block;
-  width:var(--cz-meteor-length,0px);
-  height:3px;
-  border-radius:999px;
-  background:#ffdc99;
-  box-shadow:0 0 5px #ffbf67,0 0 9px #ffd48c80;
+  inset:0;
+  width:100vw;
+  height:100vh;
   z-index:2147483646;
   pointer-events:none;
   user-select:none;
-  transform-origin:0 50%;
-  transform:translateY(-50%) rotate(var(--cz-meteor-angle,0deg));
-  opacity:1;
-  animation:cz-meteor-fade 500ms linear both;
 }
-@keyframes cz-meteor-fade{
-  0%,10%{opacity:1}
-  100%{opacity:0}
-}
-/* Respect the site's reduced-motion reset while keeping the line visible. */
-@media(prefers-reduced-motion:reduce){
-  .cz-cursor-meteor{opacity:1;animation:none}
-}
+#cz-cursor-trail[hidden]{display:none!important}

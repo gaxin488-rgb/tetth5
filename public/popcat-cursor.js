@@ -30,46 +30,111 @@
     visual.src = closed ? closedFace : openFace;
   }
   function cancelRelease() { if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null; } }
-  // Connected line segments follow the visual center of the 32px Popcat.
-  // No global RAF loop, never capture a click.
-  const meteors = new Set();
-  let trailPoint = null, trailAt = -Infinity;
-  function removeMeteor(record) {
-    clearTimeout(record.timer);
-    record.node.remove();
-    meteors.delete(record);
-  }
+  // A single tapered ribbon follows the center of the cursor. Its sampled
+  // path is smoothed with quadratic interpolation, not separate fixed streaks.
+  let trailCanvas = null, trailCtx = null, trailFrame = null, trailPoints = [];
+  const trailLifetime = () => reduced.matches ? 240 : 470;
   function clearTrail() {
-    trailPoint = null; trailAt = -Infinity;
-    for (const record of meteors) removeMeteor(record);
+    trailPoints = [];
+    if (trailFrame !== null) { window.cancelAnimationFrame(trailFrame); trailFrame = null; }
+    if (trailCanvas) trailCanvas.hidden = true;
   }
-  function emitMeteor(px, py, angle, length) {
-    if (meteors.size >= 48) removeMeteor(meteors.values().next().value);
-    const node = document.createElement('span');
-    node.className = 'cz-cursor-meteor';
-    node.setAttribute('aria-hidden', 'true');
-    node.style.left = px + 'px';
-    node.style.top = py + 'px';
-    node.style.setProperty('--cz-meteor-angle', angle + 'deg');
-    node.style.setProperty('--cz-meteor-length', length + 'px');
-    const record = {node, timer:null};
-    meteors.add(record);
-    document.body.append(node);
-    record.timer = setTimeout(() => removeMeteor(record), reduced.matches ? 320 : 540);
+  function ensureTrailCanvas() {
+    if (!trailCanvas) {
+      trailCanvas = document.createElement('canvas');
+      trailCanvas.id = 'cz-cursor-trail';
+      trailCanvas.setAttribute('aria-hidden', 'true');
+      trailCanvas.hidden = true;
+      trailCtx = trailCanvas.getContext('2d');
+      if (trailCtx) document.body.append(trailCanvas);
+    }
+    if (!trailCtx) return false;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const width = Math.round(window.innerWidth * ratio);
+    const height = Math.round(window.innerHeight * ratio);
+    if (trailCanvas.width !== width || trailCanvas.height !== height) {
+      trailCanvas.width = width; trailCanvas.height = height;
+    }
+    trailCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return true;
+  }
+  // Sample a smooth curve that begins and ends at the actual input points.
+  function smoothTrail(points) {
+    if (points.length < 3) return points;
+    const out = [points[0]];
+    const mid = (a,b) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2,t:(a.t+b.t)/2});
+    for (let i=1;i<points.length-1;i++) {
+      const a = out[out.length-1], b = points[i], c = mid(b,points[i+1]);
+      for (let j=1;j<=4;j++) {
+        const u=j/4, v=1-u;
+        out.push({x:v*v*a.x+2*u*v*b.x+u*u*c.x,
+          y:v*v*a.y+2*u*v*b.y+u*u*c.y,t:v*v*a.t+2*u*v*b.t+u*u*c.t});
+      }
+    }
+    out.push(points[points.length-1]);
+    return out;
+  }
+  function renderTrail(now) {
+    trailFrame = null;
+    const life=trailLifetime();
+    trailPoints=trailPoints.filter(p => now-p.t < life);
+    if (trailPoints.length < 2 || !shown || !ensureTrailCanvas()) {
+      if (trailCanvas) trailCanvas.hidden=true;
+      return;
+    }
+    const ctx=trailCtx, curve=smoothTrail(trailPoints);
+    ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
+    // Build one filled ribbon, with round tip and a continuously tapered tail.
+    // This avoids visible joins or overlapping glowing dots.
+    const left=[], right=[];
+    let tipX=0, tipY=0, tipRadius=0;
+    for (let i=0;i<curve.length;i++) {
+      const p=curve[i], a=curve[Math.max(0,i-1)], b=curve[Math.min(curve.length-1,i+1)];
+      const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1;
+      const fresh=Math.max(0,Math.min(1,1-(now-p.t)/life));
+      const progress=i/(curve.length-1);
+      const radius=1.45*Math.pow(progress,.85)*Math.sqrt(fresh);
+      left.push({x:p.x-dy/d*radius,y:p.y+dx/d*radius});
+      right.push({x:p.x+dy/d*radius,y:p.y-dx/d*radius});
+      if (i===curve.length-1) {tipX=dx/d;tipY=dy/d;tipRadius=radius;}
+    }
+    const first=curve[0], last=curve[curve.length-1];
+    const fresh=Math.max(0,1-(now-last.t)/life);
+    ctx.globalAlpha=.82*fresh;
+    ctx.shadowColor='rgba(255,186,92,.55)';
+    ctx.shadowBlur=3;
+    if (Math.hypot(last.x-first.x,last.y-first.y)>4) {
+      const color=ctx.createLinearGradient(first.x,first.y,last.x,last.y);
+      color.addColorStop(0,'rgba(255,186,92,0)');
+      color.addColorStop(.45,'rgba(255,203,124,.6)');
+      color.addColorStop(1,'#ffeac4');
+      ctx.fillStyle=color;
+    } else ctx.fillStyle='rgba(255,216,151,.8)';
+    ctx.beginPath();ctx.moveTo(left[0].x,left[0].y);
+    for (let i=1;i<left.length;i++) ctx.lineTo(left[i].x,left[i].y);
+    const end=right[right.length-1];
+    ctx.quadraticCurveTo(last.x+tipX*tipRadius*1.4,last.y+tipY*tipRadius*1.4,end.x,end.y);
+    for (let i=right.length-2;i>=0;i--) ctx.lineTo(right[i].x,right[i].y);
+    ctx.closePath();ctx.fill();
+    ctx.globalAlpha=1;
+    ctx.shadowBlur=0;
+    trailCanvas.hidden=false;
+    trailFrame=window.requestAnimationFrame(renderTrail);
   }
   function moveWithTrail(event) {
     move(event);
     if (!shown) { clearTrail(); return; }
-    const px = event.clientX + 16, py = event.clientY + 16;
-    if (!trailPoint) { trailPoint = {x:px,y:py}; return; }
-    const dx = px - trailPoint.x, dy = py - trailPoint.y;
-    const distance = Math.hypot(dx,dy), now = performance.now();
-    if (distance < 2 || now - trailAt < 12) return;
-    const angle = Math.atan2(dy,dx) * 180 / Math.PI;
-    // Start at the previous center, end exactly at the current center.
-    emitMeteor(trailPoint.x, trailPoint.y, angle, distance);
-    trailAt = now;
-    trailPoint = {x:px,y:py};
+    const px=event.clientX+16, py=event.clientY+16, now=performance.now();
+    const last=trailPoints[trailPoints.length-1];
+    if (last && now-last.t>=trailLifetime()) trailPoints=[];
+    const previous=trailPoints[trailPoints.length-1];
+    if (!previous || Math.hypot(px-previous.x,py-previous.y)>=1.5) {
+      trailPoints.push({x:px,y:py,t:now});
+      if (trailPoints.length>64) trailPoints.shift();
+    }
+    if (trailFrame===null && trailPoints.length>=2 && ensureTrailCanvas()) {
+      trailFrame=window.requestAnimationFrame(renderTrail);
+    }
   }
   function hide() {
     clearTrail();

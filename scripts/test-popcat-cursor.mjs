@@ -6,7 +6,9 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
   class Element { constructor(native=false){this.native=native;} closest(){return this.native?this:null;} }
   const docEvents = {}, winEvents={}, classes=new Set(), mediaEvents={};
   let visual, animationCount=0, cancelled=0, now=0, nextTimer=0;
-  const timers=new Map(), particles=new Set();
+  const timers=new Map(), frames=new Map(), particles=new Set();
+  let canvas, fills=0, lastGradient, path=[], lastPath=[];
+  const ctx={setTransform(){},clearRect(){},createLinearGradient(...args){lastGradient=args;return {addColorStop(){}};},beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},quadraticCurveTo(...args){path.push(['Q',...args]);},closePath(){},fill(){fills++;lastPath=path.slice();}};
   class FakeImage extends Element {
     constructor(width){super();this.style={};this.dataset={};if(width===32)visual=this;}
     setAttribute(){}
@@ -15,12 +17,12 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
     animate(){animationCount++;return {cancel(){cancelled++;}};}
   }
   const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){if(n!==visual)particles.add(n)}};
-  const doc={body,hidden:false,fullscreenElement:null,createElement(){return {style:{setProperty(k,v){this[k]=v;}},setAttribute(){},remove(){particles.delete(this);}};},addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
+  const doc={body,hidden:false,fullscreenElement:null,createElement(tag){assert.equal(tag,'canvas');canvas={hidden:true,setAttribute(){},getContext(){return ctx;}};return canvas;},addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
   const queries={'(any-pointer: fine)':fine,'(prefers-reduced-motion: reduce)':reduced,'(forced-colors: active)':forced};
-  const win={matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
+  const win={innerWidth:1200,innerHeight:800,devicePixelRatio:1,requestAnimationFrame(cb){const id=++nextTimer;frames.set(id,cb);return id;},cancelAnimationFrame(id){frames.delete(id);},matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
   runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
+  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,path:()=>lastPath,frames,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
 };
 const r=run();
 assert.equal(r.visual.hidden,true);
@@ -65,49 +67,42 @@ assert.equal(still.visual.dataset.closed,'false');
 for(const opts of [{fine:false},{forced:true}]){
   const native=run(opts);native.docEvents.pointerdown(native.event);assert.equal(native.visual.hidden,true);
 }
-// Fast pointer motion emits at most a bounded set of transient meteor sprites.
+// The trail begins at the previous visual center and ends at the new one.
 const trail=run();
 trail.docEvents.pointermove(trail.event);
-assert.equal(trail.particles.size,0);
-trail.advance(30); trail.docEvents.pointermove({...trail.event,clientX:55});
+assert.equal(trail.frames.size,0);
+trail.advance(20); trail.docEvents.pointermove({...trail.event,clientX:55});
+trail.advance(16);
 assert.equal(trail.particles.size,1);
-const first=[...trail.particles][0];
-assert.equal(first.className,'cz-cursor-meteor');
-assert.equal(first.style['--cz-meteor-angle'],'0deg');
-assert.equal(first.style.left,'51px');
-assert.equal(first.style.top,'66px');
-assert.equal(first.style['--cz-meteor-length'],'20px');
-trail.advance(15);
+assert.equal(trail.canvas().hidden,false);
+assert.equal(trail.fills(),1);
+assert.deepEqual(trail.gradient(),[51,66,71,66]);
 trail.docEvents.pointermove({...trail.event,clientX:55,clientY:80});
-const vertical=[...trail.particles][1];
-assert.equal(vertical.style.left,'71px');
-assert.equal(vertical.style.top,'66px');
-assert.equal(vertical.style['--cz-meteor-angle'],'90deg');
-assert.equal(vertical.style['--cz-meteor-length'],'30px');
-trail.advance(15);
-trail.docEvents.pointermove({...trail.event,clientX:25,clientY:40});
-const diagonal=[...trail.particles][2];
-assert.equal(diagonal.style.left,'71px');
-assert.equal(diagonal.style.top,'96px');
-assert.equal(diagonal.style['--cz-meteor-length'],'50px');
-assert.ok(Math.abs(parseFloat(diagonal.style['--cz-meteor-angle']) - Math.atan2(-40,-30)*180/Math.PI)<.001);
-trail.docEvents.pointermove({...trail.event,clientX:75});
-assert.equal(trail.particles.size,3); // throttle
-for(let i=1;i<=25;i++){trail.advance(28);trail.docEvents.pointermove({...trail.event,clientX:75+i*20});}
-assert.ok(trail.particles.size<=48);
-trail.advance(900);
-assert.equal(trail.particles.size,0);
-trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:700});
-assert.equal(trail.particles.size,1);
-trail.docEvents.pointermove({...trail.event,target:new trail.Element(true)});
-assert.equal(trail.particles.size,0);
+trail.advance(16);
+assert.deepEqual(trail.gradient(),[51,66,71,96]);
+assert.ok(trail.path().length>10); // curved corner sampled as a smooth ribbon
+assert.ok(trail.path().every(cmd=>cmd.slice(1).every(Number.isFinite)));
+assert.equal(trail.frames.size,1);
+trail.advance(500);
+assert.equal(trail.canvas().hidden,true);
+assert.equal(trail.frames.size,0);
 trail.docEvents.pointermove(trail.event);
-trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:70});
+trail.advance(20);trail.docEvents.pointermove({...trail.event,clientX:70});
+trail.advance(16);
+assert.equal(trail.canvas().hidden,false);
+trail.docEvents.pointermove({...trail.event,target:new trail.Element(true)});
+assert.equal(trail.canvas().hidden,true);
+assert.equal(trail.frames.size,0);
+trail.docEvents.pointermove(trail.event);
+trail.advance(20);trail.docEvents.pointermove({...trail.event,clientX:70});
+trail.advance(16);
 trail.winEvents.hashchange();
-assert.equal(trail.particles.size,0);
-still.docEvents.pointermove(still.event);still.advance(30);still.docEvents.pointermove({...still.event,clientX:80});
-assert.equal(still.particles.size,1); // reduced motion keeps a static visible line until cleanup
-still.advance(450);
-assert.equal(still.particles.size,0);
-console.log('PASS Popcat cursor state, native controls, visible and aligned reduced-motion meteor line, bounded trail and cleanup');
-
+assert.equal(trail.canvas().hidden,true);
+assert.equal(trail.frames.size,0);
+still.docEvents.pointermove(still.event);still.advance(20);still.docEvents.pointermove({...still.event,clientX:80});
+still.advance(16);
+assert.equal(still.canvas().hidden,false);
+still.advance(260);
+assert.equal(still.canvas().hidden,true);
+assert.equal(still.frames.size,0);
+console.log('PASS Popcat cursor state, native controls, smooth aligned ribbon, reduced-motion and cleanup');
