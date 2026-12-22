@@ -43,7 +43,7 @@
     for (const record of meteors) removeMeteor(record);
   }
   function emitMeteor(px, py, angle, length) {
-    if (meteors.size >= 18) removeMeteor(meteors.values().next().value);
+    if (meteors.size >= 24) removeMeteor(meteors.values().next().value);
     const node = document.createElement('span');
     node.className = 'cz-cursor-meteor';
     node.setAttribute('aria-hidden', 'true');
@@ -54,19 +54,21 @@
     const record = {node, timer:null};
     meteors.add(record);
     document.body.append(node);
-    record.timer = setTimeout(() => removeMeteor(record), 520);
+    record.timer = setTimeout(() => removeMeteor(record), reduced.matches ? 420 : 840);
   }
   function moveWithTrail(event) {
     move(event);
-    if (!shown || reduced.matches) { clearTrail(); return; }
+    if (!shown) { clearTrail(); return; }
     const px = event.clientX, py = event.clientY;
     if (!trailPoint) { trailPoint = {x:px,y:py}; return; }
     const dx = px - trailPoint.x, dy = py - trailPoint.y;
     const distance = Math.hypot(dx,dy), now = performance.now();
-    if (distance < 10 || now - trailAt < 28) return;
+    if (distance < 5 || now - trailAt < 20) return;
     const angle = Math.atan2(dy,dx) * 180 / Math.PI;
     // A longer streak for faster movement, with a bounded glow and lifetime.
-    emitMeteor(px, py, angle, Math.min(46, Math.max(18, distance * .85)));
+    // Emit slightly behind the hotspot so the Popcat picture cannot hide the star.
+    const ux = dx / distance, uy = dy / distance;
+    emitMeteor(px - ux * 18, py - uy * 18, angle, Math.min(78, Math.max(36, distance * .95)));
     trailAt = now;
     trailPoint = {x:px,y:py};
   }

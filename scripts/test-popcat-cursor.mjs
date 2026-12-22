@@ -77,8 +77,8 @@ assert.equal(first.style['--cz-meteor-angle'],'0deg');
 trail.docEvents.pointermove({...trail.event,clientX:75});
 assert.equal(trail.particles.size,1); // throttle
 for(let i=1;i<=25;i++){trail.advance(28);trail.docEvents.pointermove({...trail.event,clientX:75+i*20});}
-assert.ok(trail.particles.size<=18);
-trail.advance(600);
+assert.ok(trail.particles.size<=24);
+trail.advance(900);
 assert.equal(trail.particles.size,0);
 trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:700});
 assert.equal(trail.particles.size,1);
@@ -89,6 +89,8 @@ trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:70});
 trail.winEvents.hashchange();
 assert.equal(trail.particles.size,0);
 still.docEvents.pointermove(still.event);still.advance(30);still.docEvents.pointermove({...still.event,clientX:80});
+assert.equal(still.particles.size,1); // reduced motion keeps an opacity-only, shorter star
+still.advance(450);
 assert.equal(still.particles.size,0);
-console.log('PASS Popcat cursor state, native controls, reduced motion, bounded meteor trail and cleanup');
+console.log('PASS Popcat cursor state, native controls, visible reduced-motion meteor, bounded trail and cleanup');
 
