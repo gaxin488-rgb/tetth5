@@ -149,8 +149,37 @@
       trailFrame=window.requestAnimationFrame(renderTrail);
     }
   }
+  // Wheel events are decoration only: never intercept or replace native scroll.
+  let wheelAt=-Infinity, wheelBounceAt=-Infinity, wheelDir=0;
+  function wheelEffect(event) {
+    if (!shown || !allowed(event.target) || event.ctrlKey || !Number.isFinite(event.deltaY) || event.deltaY===0) return;
+    const now=performance.now(), direction=Math.sign(event.deltaY);
+    const changed=direction!==wheelDir;
+    if (!changed && now-wheelAt<42) return;
+    wheelAt=now; wheelDir=direction;
+    const unit=event.deltaMode===1 ? 16 : event.deltaMode===2 ? window.innerHeight : 1;
+    const distance=Math.max(55,Math.min(145,Math.abs(event.deltaY)*unit*.65));
+    // Make a short vertical wake behind the stationary visual center.
+    // A downward wheel points the comet downward and leaves the wake above.
+    const px=x+16, py=y+16, age=Math.min(150,trailLifetime()*.55);
+    trailPoints=Array.from({length:9},(_,i)=>{const u=i/8;return {
+      x:px,y:py-direction*distance*(1-u),t:now-age*(1-u)
+    };});
+    if (trailFrame===null && ensureTrailCanvas()) trailFrame=window.requestAnimationFrame(renderTrail);
+    if (!closed && !reduced.matches && typeof visual.animate==='function' && (changed || now-wheelBounceAt>=150)) {
+      wheelBounceAt=now;
+      bounce?.cancel();
+      bounce=visual.animate([
+        {translate:'0 0',scale:'1'},
+        {translate:'0 '+direction*5+'px',scale:'1.08 .90',offset:.3},
+        {translate:'0 '+(-direction*2)+'px',scale:'.98 1.04',offset:.65},
+        {translate:'0 0',scale:'1'}
+      ],{duration:210,easing:'cubic-bezier(.22,1,.36,1)'});
+    }
+  }
   function hide() {
     clearTrail();
+    wheelAt=wheelBounceAt=-Infinity;wheelDir=0;
     shown = false;
     cancelRelease();
     setFace(false);
@@ -196,6 +225,7 @@
   visual.dataset.closed = 'false';
   visual.src = openFace;
   document.addEventListener('pointermove', moveWithTrail, {passive:true});
+  document.addEventListener('wheel', wheelEffect, {passive:true});
   document.addEventListener('pointerover', move, {passive:true});
   document.addEventListener('pointerdown', press, {passive:true});
   window.addEventListener('pointerup', release, {passive:true,capture:true});

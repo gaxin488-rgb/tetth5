@@ -4,8 +4,8 @@ import {runInNewContext} from 'node:vm';
 const source = await readFile(new URL('../public/popcat-cursor.js',import.meta.url),'utf8');
 const run = ({fine=true,reduced=false,forced=false}={}) => {
   class Element { constructor(native=false){this.native=native;} closest(){return this.native?this:null;} }
-  const docEvents = {}, winEvents={}, classes=new Set(), mediaEvents={};
-  let visual, animationCount=0, cancelled=0, now=0, nextTimer=0;
+  const docEvents = {}, eventOpts={}, winEvents={}, classes=new Set(), mediaEvents={};
+  let visual, animationCount=0, lastAnimation, cancelled=0, now=0, nextTimer=0;
   const timers=new Map(), frames=new Map(), particles=new Set();
   let canvas, fills=0, lastGradient, path=[], lastPath=[], colors=[], filledPaths=[];
   const ctx={setTransform(){},clearRect(){},createLinearGradient(...args){lastGradient=args;return {addColorStop(offset,color){colors.push([offset,color]);}};},beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},quadraticCurveTo(...args){path.push(['Q',...args]);},closePath(){},fill(){fills++;lastPath=path.slice();filledPaths.push(lastPath);}};
@@ -14,15 +14,15 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
     setAttribute(){}
     set src(value){assert.match(value,/^data:image\/png;base64,/);this._src=value;this.onload?.();}
     get src(){return this._src;}
-    animate(){animationCount++;return {cancel(){cancelled++;}};}
+    animate(keyframes){lastAnimation=keyframes;animationCount++;return {cancel(){cancelled++;}};}
   }
   const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){if(n!==visual)particles.add(n)}};
-  const doc={body,hidden:false,fullscreenElement:null,createElement(tag){assert.equal(tag,'canvas');canvas={hidden:true,setAttribute(){},getContext(){return ctx;}};return canvas;},addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
+  const doc={body,hidden:false,fullscreenElement:null,createElement(tag){assert.equal(tag,'canvas');canvas={hidden:true,setAttribute(){},getContext(){return ctx;}};return canvas;},addEventListener(k,cb,opts){docEvents[k]=cb;eventOpts[k]=opts;},elementFromPoint(){return new Element()}};
   const queries={'(any-pointer: fine)':fine,'(prefers-reduced-motion: reduce)':reduced,'(forced-colors: active)':forced};
   const win={innerWidth:1200,innerHeight:800,devicePixelRatio:1,requestAnimationFrame(cb){const id=++nextTimer;frames.set(id,cb);return id;},cancelAnimationFrame(id){frames.delete(id);},matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
   runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,colors:()=>colors,filledPaths:()=>filledPaths,path:()=>lastPath,frames,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
+  return {visual,classes,docEvents,eventOpts,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,colors:()=>colors,filledPaths:()=>filledPaths,path:()=>lastPath,frames,animations:()=>animationCount,lastAnimation:()=>lastAnimation,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
 };
 const r=run();
 assert.equal(r.visual.hidden,true);
@@ -120,4 +120,36 @@ assert.equal(still.canvas().hidden,false);
 still.advance(260);
 assert.equal(still.canvas().hidden,true);
 assert.equal(still.frames.size,0);
-console.log('PASS Popcat cursor state, native controls, smooth aligned ribbon, reduced-motion and cleanup');
+// Wheel effects are passive; they do not change scrolling or pointer position.
+const wheel=run();
+wheel.docEvents.pointermove(wheel.event);
+assert.equal(wheel.eventOpts.wheel.passive,true);
+const scrollEvent={target:wheel.event.target,deltaMode:0,deltaY:100,ctrlKey:false,preventDefault(){throw new Error('wheel must not be cancelled');}};
+wheel.docEvents.wheel(scrollEvent);
+wheel.advance(16);
+assert.equal(wheel.canvas().hidden,false);
+assert.deepEqual(wheel.gradient(),[51,1,51,66]); // downward -> wake above center
+assert.equal(wheel.lastAnimation()[1].translate,'0 5px');
+assert.equal(wheel.visual.style.top,'50px');
+assert.equal(wheel.frames.size,1);
+wheel.docEvents.wheel(scrollEvent);
+assert.equal(wheel.animations(),1); // rapid wheel pulses throttled
+wheel.docEvents.wheel({...scrollEvent,deltaY:-100});
+wheel.advance(16);
+assert.deepEqual(wheel.gradient(),[51,131,51,66]); // upward -> wake below center
+assert.equal(wheel.lastAnimation()[1].translate,'0 -5px');
+assert.equal(wheel.animations(),2);
+wheel.docEvents.wheel({...scrollEvent,ctrlKey:true});
+wheel.docEvents.wheel({...scrollEvent,target:new wheel.Element(true)});
+assert.equal(wheel.animations(),2);
+wheel.advance(750);
+assert.equal(wheel.canvas().hidden,true);
+const gentle=run({reduced:true});
+gentle.docEvents.pointermove(gentle.event);
+gentle.docEvents.wheel({...scrollEvent,target:gentle.event.target});
+gentle.advance(16);
+assert.equal(gentle.canvas().hidden,false);
+assert.equal(gentle.animations(),0);
+gentle.advance(260);
+assert.equal(gentle.canvas().hidden,true);
+console.log('PASS Popcat cursor state, native controls, smooth aligned ribbon, wheel direction, reduced-motion and cleanup');
