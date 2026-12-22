@@ -89,7 +89,7 @@ trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:70});
 trail.winEvents.hashchange();
 assert.equal(trail.particles.size,0);
 still.docEvents.pointermove(still.event);still.advance(30);still.docEvents.pointermove({...still.event,clientX:80});
-assert.equal(still.particles.size,1); // reduced motion keeps an opacity-only, shorter star
+assert.equal(still.particles.size,1); // reduced motion keeps a static visible star until cleanup
 still.advance(450);
 assert.equal(still.particles.size,0);
 console.log('PASS Popcat cursor state, native controls, visible reduced-motion meteor, bounded trail and cleanup');

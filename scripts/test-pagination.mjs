@@ -97,7 +97,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=17-visible-meteor/);
+assert.match(shell,/premium\.css\?v=18-meteor-visible-fallback/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -459,3 +459,7 @@ await import('./test-popcat-cursor.mjs');
 
 assert.match(premiumCSS,/\.cz-cursor-meteor\{[^}]*pointer-events:none/);
 assert.match(premiumCSS,/@keyframes cz-meteor-fade/);
+// The global reduced-motion reset uses animation:none!important; the base
+// sprite must remain visible without relying on any CSS animation.
+assert.match(premiumCSS,/\.cz-cursor-meteor\{[^}]*opacity:1;[^}]*animation:cz-meteor-fade/);
+assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\.cz-cursor-meteor\{opacity:1;animation:none\}/);

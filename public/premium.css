@@ -404,7 +404,8 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   user-select:none;
   transform-origin:100% 50%;
   transform:translate(-100%,-50%) rotate(var(--cz-meteor-angle,0deg));
-  opacity:0;
+  /* Keep a visible fallback even when another stylesheet disables animation. */
+  opacity:1;
   animation:cz-meteor-fade 800ms ease-out both;
 }
 .cz-cursor-meteor::before{
@@ -429,8 +430,8 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   45%{opacity:.8}
   100%{opacity:0}
 }
-/* Explicitly chosen pointer decoration remains visible with reduced motion;
-   only opacity changes, no translation, scaling, or flashing animation. */
+/* cinema.css disables all CSS animation with !important in reduced motion.
+   Keep a static visible star until the existing 420 ms cleanup timer runs. */
 @media(prefers-reduced-motion:reduce){
-  .cz-cursor-meteor{animation-duration:380ms}
+  .cz-cursor-meteor{opacity:1;animation:none}
 }
