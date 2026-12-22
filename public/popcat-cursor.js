@@ -33,7 +33,7 @@
   // A single tapered ribbon follows the center of the cursor. Its sampled
   // path is smoothed with quadratic interpolation, not separate fixed streaks.
   let trailCanvas = null, trailCtx = null, trailFrame = null, trailPoints = [];
-  const trailLifetime = () => reduced.matches ? 240 : 560;
+  const trailLifetime = () => reduced.matches ? 240 : 680;
   function clearTrail() {
     trailPoints = [];
     if (trailFrame !== null) { window.cancelAnimationFrame(trailFrame); trailFrame = null; }
@@ -98,9 +98,8 @@
       for (let i=0;i<curve.length;i++) {
         const p=curve[i], a=curve[Math.max(0,i-1)], b=curve[Math.min(curve.length-1,i+1)];
         const dx=b.x-a.x, dy=b.y-a.y, d=Math.hypot(dx,dy)||1;
-        const age=Math.max(0,Math.min(1,1-(now-p.t)/life));
         const progress=i/(curve.length-1);
-        const radius=radiusAt(progress)*Math.sqrt(age);
+        const radius=radiusAt(progress);
         left.push({x:p.x-dy/d*radius,y:p.y+dx/d*radius});
         right.push({x:p.x+dy/d*radius,y:p.y-dx/d*radius});
         if (i===curve.length-1) {tipX=dx/d;tipY=dy/d;tipRadius=radius;}
@@ -119,13 +118,15 @@
       for (let i=right.length-2;i>=0;i--) ctx.lineTo(right[i].x,right[i].y);
       ctx.closePath();ctx.fill();
     }
-    const wake = u => 4.8*Math.pow(Math.sin(Math.PI*u),.7)+.7*u;
-    // Expand the older (rear) violet wake while keeping the cyan tip and core slim.
-    const rearWake = u => 24*Math.pow(u,.4)*Math.pow(1-u,1.5)+.7*u;
+    // A long triangular wake: wide at the oldest end and continuously narrower
+    // toward the cat. Scale width with path length to avoid short, wide blobs.
+    const length=curve.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-curve[i].x,p.y-curve[i].y),0);
+    const baseRadius=Math.min(14,Math.max(2.4,length*.095));
+    const rearWake=u=>baseRadius*(1-u)+.3*u;
     ribbon(rearWake, [[0,'rgba(96,69,255,0)'],[.3,'rgba(128,70,255,.22)'],
       [.64,'rgba(113,99,255,.46)'],[.88,'rgba(32,174,255,.58)'],[1,'rgba(101,224,255,.88)']],
       'rgba(85,135,255,.38)','rgba(84,101,255,.75)',8,.80);
-    ribbon(u => .38*wake(u)+.6*u, [[0,'rgba(178,111,255,0)'],[.34,'rgba(173,113,255,.4)'],
+    ribbon(u => Math.min(1.85,.24*rearWake(u)+.24*u), [[0,'rgba(178,111,255,0)'],[.34,'rgba(173,113,255,.4)'],
       [.72,'rgba(84,172,255,.86)'],[1,'#e5fbff']],
       'rgba(117,200,255,.77)','rgba(49,195,255,.95)',4,.92);
     ctx.globalAlpha=1;
@@ -142,7 +143,7 @@
     const previous=trailPoints[trailPoints.length-1];
     if (!previous || Math.hypot(px-previous.x,py-previous.y)>=1.5) {
       trailPoints.push({x:px,y:py,t:now});
-      if (trailPoints.length>64) trailPoints.shift();
+      if (trailPoints.length>96) trailPoints.shift();
     }
     if (trailFrame===null && trailPoints.length>=2 && ensureTrailCanvas()) {
       trailFrame=window.requestAnimationFrame(renderTrail);

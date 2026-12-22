@@ -78,8 +78,14 @@ assert.equal(trail.canvas().hidden,false);
 assert.equal(trail.fills(),2); // violet wake and cyan core share one path
 const [outerPath,corePath]=trail.filledPaths();
 const halfWidth = shape => Math.max(...shape.filter(cmd=>cmd[0]!=='Q').map(cmd=>Math.abs(cmd[2]-66)));
-assert.ok(halfWidth(outerPath)>5); // broader rear even for a quick two-point move
+assert.ok(halfWidth(outerPath)>2); // small movements stay slender
 assert.ok(halfWidth(outerPath)>2.5*halfWidth(corePath));
+// On a horizontal pass, the left side narrows continuously toward the tip.
+const leadingSide=outerPath.slice(0,outerPath.findIndex(cmd=>cmd[0]==='Q'));
+assert.ok(leadingSide.every((p,i)=>i===0 || p[2]<=leadingSide[i-1][2]));
+const long=run();long.docEvents.pointermove(long.event);long.advance(20);
+long.docEvents.pointermove({...long.event,clientX:185});long.advance(16);
+assert.ok(halfWidth(long.filledPaths()[0])>=13);
 const outerTip=outerPath.find(cmd=>cmd[0]==='Q');
 assert.ok(Math.abs(outerTip[4]-66)<1); // still narrow at the Popcat end
 
@@ -92,7 +98,7 @@ assert.deepEqual(trail.gradient(),[51,66,71,96]);
 assert.ok(trail.path().length>10); // curved corner sampled as a smooth ribbon
 assert.ok(trail.path().every(cmd=>cmd.slice(1).every(Number.isFinite)));
 assert.equal(trail.frames.size,1);
-trail.advance(650);
+trail.advance(750);
 assert.equal(trail.canvas().hidden,true);
 assert.equal(trail.frames.size,0);
 trail.docEvents.pointermove(trail.event);
