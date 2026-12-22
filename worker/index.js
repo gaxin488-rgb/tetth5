@@ -166,7 +166,7 @@ async function handleApi(request, env, ctx, url) {
   if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url);
   if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url,ctx);
   const method = request.method.toUpperCase();
-  if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url);
+  if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url, ctx);
   const characterMappingMatch = url.pathname.match(/^\/api\/movies\/([^/]+)\/character-mapping$/);
   if (characterMappingMatch && method === 'GET') {
     return getCharacterMapping(env, decodeURIComponent(characterMappingMatch[1]), url);
@@ -200,15 +200,15 @@ async function handleApi(request, env, ctx, url) {
       if (!actor.canManageAdmins) return json({ error: 'Chỉ chủ sở hữu mới được thu hồi quyền Gmail admin.' }, 403);
       return adminRemoveUser(env, decodeURIComponent(adminUserMatch[1]));
     }
-    if (url.pathname === '/api/admin/movies' && method === 'GET') return adminListMovies(env);
-    if (url.pathname === '/api/admin/movies' && method === 'POST') return createMovie(request, env);
+    if (url.pathname === '/api/admin/movies' && method === 'GET') return adminListMovies(env, url);
+    if (url.pathname === '/api/admin/movies' && method === 'POST') return createMovie(request, env, ctx);
     if (url.pathname === '/api/admin/subtitles' && method === 'POST') return registerSubtitle(request, env);
     if (url.pathname === '/api/admin/subtitles' && method === 'GET') return adminListSubtitles(env, url);
     const subtitleIdMatch = url.pathname.match(/^\/api\/admin\/subtitles\/(\d+)$/);
     if (subtitleIdMatch && method === 'DELETE') return deleteSubtitle(env, Number(subtitleIdMatch[1]));
     const match = url.pathname.match(/^\/api\/admin\/movies\/(\d+)$/);
-    if (match && method === 'PUT') return updateMovie(request, env, Number(match[1]));
-    if (match && method === 'DELETE') return deleteMovie(env, Number(match[1]));
+    if (match && method === 'PUT') return updateMovie(request, env, Number(match[1]), ctx);
+    if (match && method === 'DELETE') return deleteMovie(env, Number(match[1]), ctx);
     if (url.pathname.startsWith('/api/admin/assets/') && method === 'PUT') return uploadSmallAsset(request, env, decodeURIComponent(url.pathname.slice('/api/admin/assets/'.length)));
   }
   return json({ error: 'not_found' }, 404);
@@ -419,7 +419,18 @@ async function fallbackMovies(env) {
   return response.json();
 }
 
-async function listMovies(env, url) {
+function moviesCacheRequest(type) {
+  const norm = type && type !== 'all' ? type : 'all';
+  return new Request(`https://cache.cinezero.internal/api/movies?type=${encodeURIComponent(norm)}`);
+}
+
+function purgeMoviesCache(ctx) {
+  if (typeof caches === 'undefined' || !caches.default) return;
+  const tasks = ['all', 'movie', 'series'].map(t => caches.default.delete(moviesCacheRequest(t)).catch(() => false));
+  if (ctx?.waitUntil) ctx.waitUntil(Promise.all(tasks));
+}
+
+async function listMovies(env, url, ctx) {
   if (!env.DB) {
     let data = await fallbackMovies(env);
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
@@ -430,14 +441,32 @@ async function listMovies(env, url) {
   }
   const q = (url.searchParams.get('q') || '').trim();
   const type = url.searchParams.get('type');
+  const cacheReq = !q && typeof caches !== 'undefined' && caches.default ? moviesCacheRequest(type) : null;
+  if (cacheReq) {
+    const cached = await caches.default.match(cacheReq);
+    if (cached) {
+      const hitHeaders = new Headers(cached.headers);
+      hitHeaders.set('x-movies-cache', 'HIT');
+      return new Response(cached.body, { status: cached.status, headers: hitHeaders });
+    }
+  }
   const params = []; const where = ["m.status = 'published'"];
   if (q) { where.push('(m.title LIKE ? OR m.original_title LIKE ? OR m.description LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   if (type && type !== 'all') { where.push('m.type = ?'); params.push(type); }
-  const sql = `SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres, COUNT(DISTINCT e.id) AS episode_count
-    FROM movies m LEFT JOIN episodes e ON e.movie_id=m.id AND e.status='published'
-    WHERE ${where.join(' AND ')} GROUP BY m.id ORDER BY m.featured DESC, m.updated_at DESC`;
+  const sql = `SELECT m.*, gmap.genres AS genres, COALESCE(ep.episode_count, 0) AS episode_count
+    FROM movies m
+    LEFT JOIN (SELECT mg.movie_id, GROUP_CONCAT(g.name, '||') AS genres FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id GROUP BY mg.movie_id) gmap ON gmap.movie_id=m.id
+    LEFT JOIN (SELECT movie_id, COUNT(*) AS episode_count FROM episodes WHERE status='published' GROUP BY movie_id) ep ON ep.movie_id=m.id
+    WHERE ${where.join(' AND ')} ORDER BY m.featured DESC, m.updated_at DESC`;
   const result = await env.DB.prepare(sql).bind(...params).all();
-  return json({ movies: result.results || [], source: 'd1' }, 200, { 'cache-control': 'public, max-age=30' });
+  const res = json({ movies: result.results || [], source: 'd1' }, 200, {
+    'cache-control': q ? 'public, max-age=30' : 'public, max-age=60, s-maxage=300',
+    'x-movies-cache': cacheReq ? 'MISS' : 'BYPASS'
+  });
+  if (cacheReq && ctx?.waitUntil) {
+    ctx.waitUntil(caches.default.put(cacheReq, res.clone()));
+  }
+  return res;
 }
 
 async function getMovie(env, slug) {
@@ -516,8 +545,15 @@ async function recordView(request, env, ctx) {
   return json({ ok: true, stored: true }, 202);
 }
 
-async function adminListMovies(env) {
-  const result = await env.DB.prepare(`SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres FROM movies m ORDER BY m.updated_at DESC`).all();
+async function adminListMovies(env, url) {
+  if (url?.searchParams?.get('lite') === '1') {
+    const result = await env.DB.prepare(`SELECT id, slug, video_url FROM movies ORDER BY id DESC`).all();
+    return json({ movies: result.results || [] });
+  }
+  const result = await env.DB.prepare(`SELECT m.*, gmap.genres AS genres
+    FROM movies m
+    LEFT JOIN (SELECT mg.movie_id, GROUP_CONCAT(g.name, '||') AS genres FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id GROUP BY mg.movie_id) gmap ON gmap.movie_id=m.id
+    ORDER BY m.updated_at DESC`).all();
   return json({ movies: result.results || [] });
 }
 
@@ -568,31 +604,34 @@ async function resolveMovieId(env, body) {
   return movie ? Number(movie.id) : 0;
 }
 
-async function createMovie(request, env) {
+async function createMovie(request, env, ctx) {
   const b = normalizeMovie(await readJson(request));
   if (!b.title || !b.slug || !b.description) return json({ error: 'title, slug và description là bắt buộc' }, 400);
   const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,telegram_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
     b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags
   ).run();
   await syncGenres(env, Number(result.meta.last_row_id), b.genres);
+  purgeMoviesCache(ctx);
   return json({ ok: true, id: result.meta.last_row_id }, 201);
 }
 
-async function updateMovie(request, env, id) {
+async function updateMovie(request, env, id, ctx) {
   const b = normalizeMovie(await readJson(request));
   await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,telegram_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
     b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags,id
   ).run();
   await syncGenres(env, id, b.genres);
+  purgeMoviesCache(ctx);
   return json({ ok: true });
 }
 
-async function deleteMovie(env, id) {
+async function deleteMovie(env, id, ctx) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM movie_genres WHERE movie_id=?').bind(id),
     env.DB.prepare('DELETE FROM episodes WHERE movie_id=?').bind(id),
     env.DB.prepare('DELETE FROM movies WHERE id=?').bind(id)
   ]);
+  purgeMoviesCache(ctx);
   return json({ ok: true });
 }
 
