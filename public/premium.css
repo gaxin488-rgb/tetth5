@@ -191,3 +191,70 @@ html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
 .watch-refresh .watch-main .player-shell:has(> .with-native-player){
   clip-path:inset(0 round 10px);
 }
+
+/* Rounded viewer surfaces: keep the existing border widths, but never paint
+   translucent white outlines at the curved edge. Leave focus rings and active
+   gold states intact, and do not clip menus, inputs or their focus indicators. */
+:root{--border:#272d37;--cz-control-edge:#292f39}
+
+.search-panel,
+.mobile-menu,
+.cinema-filter-bar,
+.cinema-resume a,
+.watch-panel,
+.watch-refresh .watch-panel,
+.fact,
+.progress-card,
+.panel,
+.episode-picker,
+.toast,
+.ranked-card,
+.genre-showcase{
+  border-color:transparent;
+  background-clip:border-box;
+}
+.ranked-card:hover{border-color:transparent}
+.empty-state{border-color:var(--cz-control-edge)}
+
+.icon-button,
+.site-header .search-toggle,
+.shelf-actions button,
+.cinema-reset,
+.cinema-filter-fields input,
+.cinema-filter-fields select,
+.watch-refresh .watch-panel select,
+.episode-picker select,
+.button.secondary,
+.text-link,
+.episode-count,
+.pill,
+.cinema-quality,
+.cinema-card .quality,
+.genre-tile,
+.genre-tile:hover,
+.filter-chip:not(.active),
+.favorite-button:not(.active),
+.cinema-card .favorite-button:not(.active),
+.detail-hero .hero-actions .detail-favorite-button:not([aria-pressed=true]),
+.cinema-actor-menu button:not([aria-pressed=true]):not(:hover),
+.watch-server-btn:not([aria-pressed=true]):not(:hover),
+.watch-episode:not([aria-current=page]),
+.cinema-page-link:not([aria-current=page]):not(:hover){
+  border-color:var(--cz-control-edge);
+  background-clip:padding-box;
+}
+
+/* One rounded clipping boundary for the smaller artwork and empty player. */
+.cinema-resume img{clip-path:inset(0 round 6px)}
+.suggestion img{clip-path:inset(0 round 7px)}
+.watch-recommendation-art{clip-path:inset(0 round 5px)}
+.rank-poster{clip-path:inset(0 round 14px 14px 0 0)}
+.watch-recommendation-art img{border:0;border-radius:0}
+.watch-refresh .player-shell:not(:has(> .with-native-player)){
+  border-color:transparent;
+  clip-path:inset(0 round 17px);
+}
+.watch-refresh .player-shell:not(:has(> .with-native-player)) > .player-wrap{
+  border-radius:0;
+  box-shadow:none;
+}

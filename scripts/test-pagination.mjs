@@ -83,7 +83,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=8-clean-rounded-edges/);
+assert.match(shell,/premium\.css\?v=9-rounded-surfaces/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -417,3 +417,9 @@ assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
 assert.match(shell,/app\.js\?v=cinema41-smooth-tabs/);
+
+// Rounded viewer panels share a matte edge; interactive selected states retain their accent.
+assert.match(premiumCSS,/--cz-control-edge:#292f39/);
+assert.match(premiumCSS,/\.search-panel,\s*\.mobile-menu,\s*\.cinema-filter-bar,[\s\S]*?\.watch-refresh \.watch-panel,[\s\S]*?border-color:transparent;\s*background-clip:border-box;/);
+assert.match(premiumCSS,/\.watch-recommendation-art\{clip-path:inset\(0 round 5px\)\}/);
+assert.match(premiumCSS,/\.watch-server-btn:not\(\[aria-pressed=true\]\):not\(:hover\)/);
