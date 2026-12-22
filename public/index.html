@@ -10,7 +10,7 @@
   <link rel="icon" href="./assets/logo.svg?v=3" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=watch2">
   <link rel="stylesheet" href="./cinema.css?v=24-v3-merged">
-  <link rel="stylesheet" href="./premium.css?v=12-single-detail">
+  <link rel="stylesheet" href="./premium.css?v=13-animate-ui">
   <link rel="stylesheet" href="./native-player.css?v=9-double-seek">
 </head>
 <body>
@@ -36,7 +36,7 @@
       <a href="#genres" data-nav="genres"><svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Thể loại</span></a>
       <a href="#favorites" data-nav="favorites"><svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.4c0 5-8.8 10-8.8 10s-8.8-5-8.8-10a4.8 4.8 0 0 1 8.8-2.5 4.8 4.8 0 0 1 8.8 2.5Z"/></svg><span>Yêu thích</span></a></nav>
 
-  <div class="search-panel" id="searchPanel" hidden>
+  <div class="search-panel" id="searchPanel" hidden inert>
     <form id="searchForm" role="search">
       <svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       <input id="searchInput" type="search" aria-label="Tìm theo tên phim, thể loại hoặc từ khóa" placeholder="Tìm theo tên phim, thể loại, từ khóa..." autocomplete="off">
@@ -54,6 +54,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="./data/movies-data.js?v=cinema4"></script>
   <script src="./native-player.js?v=9-double-seek" defer></script>
-  <script src="./app.js?v=cinema43-single-detail" defer></script>
+  <script src="./app.js?v=cinema44-animate-ui" defer></script>
 </body>
 </html>

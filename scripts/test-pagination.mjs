@@ -43,6 +43,18 @@ const results = nodes['#catalogResults'];
 const count = html => (html.match(/class="movie-card cinema-card"/g)||[]).length;
 function go(hash){location.hash=hash;listeners.hashchange();}
 assert.equal(count(app.innerHTML),24);
+assert.equal((app.innerHTML.match(/data-cz-enter/g)||[]).length,12);
+assert.match(app.innerHTML,/--cz-card-order:11/);
+assert.doesNotMatch(app.innerHTML,/--cz-card-order:12/);
+const searchPanel = nodes['#searchPanel'];
+nodes['#searchToggle'].listeners.click();
+assert.equal(searchPanel.hidden,false);
+assert.equal(searchPanel.inert,false);
+assert.equal(nodes['#searchToggle']['aria-expanded'],'true');
+nodes['#searchClose'].listeners.click();
+assert.equal(searchPanel.hidden,true);
+assert.equal(searchPanel.inert,true);
+assert.equal(nodes['#searchToggle']['aria-expanded'],'false');
 assert.match(app.innerHTML,/href="#home\/2"/);
 assert.match(app.innerHTML,/Trang 1\/3/);
 assert.match(app.innerHTML, /class="cinema-feature"/);
@@ -85,7 +97,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=12-single-detail/);
+assert.match(shell,/premium\.css\?v=13-animate-ui/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -420,7 +432,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema43-single-detail/);
+assert.match(shell,/app\.js\?v=cinema44-animate-ui/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
@@ -435,3 +447,8 @@ assert.doesNotMatch(premiumCSS,/--cz-backdrop-edge/);
 
 assert.match(premiumCSS,/background-image:linear-gradient[^\n]*var\(--cz-detail-image,none\)/);
 assert.match(premiumCSS,/\.detail-hero::before\{content:none\}/);
+
+assert.match(premiumCSS,/@keyframes cz-card-reveal/);
+assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\)/);
+assert.match(premiumCSS,/transition-behavior:allow-discrete/);
+assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
