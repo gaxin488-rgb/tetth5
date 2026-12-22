@@ -258,3 +258,20 @@ html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
   border-radius:0;
   box-shadow:none;
 }
+
+/* The home backdrop has three composited paint layers (photo, shade and
+   micro-dot texture). Their antialiased edges must not coincide with the
+   outer silhouette. Keep a narrow opaque matte underneath those layers. */
+.cinema-feature{
+  --cz-backdrop-edge:1.5px;
+  border:0;
+  background:#0b0d12;
+  /* clip-path already provides the rounded outer clip; don't clip twice. */
+  overflow:visible;
+  clip-path:inset(0 round var(--cz-art-radius));
+}
+.cinema-feature-art,
+.cinema-feature::before,
+.cinema-feature::after{
+  clip-path:inset(var(--cz-backdrop-edge) round calc(var(--cz-art-radius) - var(--cz-backdrop-edge)));
+}

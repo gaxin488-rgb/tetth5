@@ -83,7 +83,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=9-rounded-surfaces/);
+assert.match(shell,/premium\.css\?v=10-backdrop-matte/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -423,3 +423,7 @@ assert.match(premiumCSS,/--cz-control-edge:#292f39/);
 assert.match(premiumCSS,/\.search-panel,\s*\.mobile-menu,\s*\.cinema-filter-bar,[\s\S]*?\.watch-refresh \.watch-panel,[\s\S]*?border-color:transparent;\s*background-clip:border-box;/);
 assert.match(premiumCSS,/\.watch-recommendation-art\{clip-path:inset\(0 round 5px\)\}/);
 assert.match(premiumCSS,/\.watch-server-btn:not\(\[aria-pressed=true\]\):not\(:hover\)/);
+
+// The photo, shade and grain end inside the outer rounded backdrop clip.
+assert.match(premiumCSS,/--cz-backdrop-edge:1\.5px/);
+assert.match(premiumCSS,/\.cinema-feature-art,\s*\.cinema-feature::before,\s*\.cinema-feature::after\{\s*clip-path:inset\(var\(--cz-backdrop-edge\)/);
