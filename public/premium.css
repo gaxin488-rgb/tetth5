@@ -284,3 +284,20 @@ html.cz-crossfade::view-transition-new(cz-tab-indicator){animation:none}
     --cz-feature-shade-y:linear-gradient(0deg,#0b0d12f9,#0b0d12ad 40%,#0b0d1220 100%);
   }
 }
+
+/* Detail hero: use the same single background paint as the homepage.
+   No separate gradient overlay or coincident compositor outline. */
+.detail-hero{
+  border:0;
+  box-shadow:none;
+  clip-path:none;
+  overflow:hidden;
+  border-radius:var(--cz-art-radius);
+  background-color:#090b10;
+  background-image:linear-gradient(90deg,#090b10 4%,rgba(9,11,16,.72),rgba(9,11,16,.25)),linear-gradient(0deg,#090b10,transparent 65%),var(--cz-detail-image,none);
+  background-size:100% 100%,100% 100%,cover;
+  background-position:center;
+  background-repeat:no-repeat;
+  background-clip:border-box;
+}
+.detail-hero::before{content:none}

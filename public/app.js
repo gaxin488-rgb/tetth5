@@ -498,7 +498,7 @@
   function detail(slug) {
     const m = movies.find(item => item.slug === slug);
     if (!m) return notFound();
-    app.innerHTML = `<section class="detail-hero" style="background-image:url('${esc(m.backdrop_url)}')"><div class="detail-layout">
+    app.innerHTML = `<section class="detail-hero" style="--cz-detail-image:${esc(`url(${JSON.stringify(m.backdrop_url || m.poster_url || '')})`)}"><div class="detail-layout">
       <img class="detail-poster" src="${esc(m.poster_url)}" alt="Poster ${esc(m.title)}"><div class="detail-info"><span class="eyebrow">${m.type === 'series' ? 'Phim bộ' : 'Phim lẻ'}</span><h1>${esc(m.title)}</h1><div class="original">${esc(m.original_title || '')}</div>
       <div class="meta"><span>${esc(m.release_year)}</span><span class="pill">${esc(m.age_rating)}</span><span class="pill">${esc(m.quality)}</span><span>${esc(meta(m))}</span></div>
       <p class="description">${esc(m.description)}</p><div class="hero-actions detail-icon-actions"><a class="button primary detail-icon-button detail-play-button" href="${watchHref(m)}" aria-label="Xem ngay" title="Xem ngay">${czIcon("play")}</a><button type="button" class="button secondary detail-icon-button detail-favorite-button" id="detailFavorite" aria-pressed="${isFavorite(m.slug)}" aria-label="${isFavorite(m.slug)?'Bỏ yêu thích':'Thêm vào yêu thích'}" title="${isFavorite(m.slug)?'Bỏ yêu thích':'Thêm vào yêu thích'}">${czIcon('heart')}</button></div></div></div></section>

@@ -85,7 +85,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=11-single-backdrop/);
+assert.match(shell,/premium\.css\?v=12-single-detail/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -398,6 +398,8 @@ assert.match(premiumCSS,/\.watch-page\.watch-refresh\{padding-top:8px\}/);
 
 // Detail actions remain functional and accessible without visible labels.
 go('#movie/item-1');
+assert.match(app.innerHTML, /class="detail-hero" style="--cz-detail-image:url\(&quot;[^\"]+&quot;\)"/);
+assert.doesNotMatch(app.innerHTML, /class="detail-hero" style="background-image/);
 const playMarkup = app.innerHTML.match(/<a class="button primary detail-icon-button detail-play-button"[^>]*>(.*?)<\/a>/s);
 const favoriteMarkup = app.innerHTML.match(/<button[^>]*id="detailFavorite"[^>]*>(.*?)<\/button>/s);
 assert.ok(playMarkup && favoriteMarkup);
@@ -418,7 +420,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema42-single-backdrop/);
+assert.match(shell,/app\.js\?v=cinema43-single-detail/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
@@ -430,3 +432,6 @@ assert.match(premiumCSS,/\.watch-server-btn:not\(\[aria-pressed=true\]\):not\(:h
 assert.match(premiumCSS,/background-image:radial-gradient[^\n]*var\(--cz-feature-image,none\)/);
 assert.match(premiumCSS,/\.cinema-feature::before,\.cinema-feature::after\{content:none\}/);
 assert.doesNotMatch(premiumCSS,/--cz-backdrop-edge/);
+
+assert.match(premiumCSS,/background-image:linear-gradient[^\n]*var\(--cz-detail-image,none\)/);
+assert.match(premiumCSS,/\.detail-hero::before\{content:none\}/);
