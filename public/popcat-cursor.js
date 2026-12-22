@@ -30,7 +30,48 @@
     visual.src = closed ? closedFace : openFace;
   }
   function cancelRelease() { if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null; } }
+  // Bounded meteor particles: no global RAF loop, never capture a click.
+  const meteors = new Set();
+  let trailPoint = null, trailAt = -Infinity;
+  function removeMeteor(record) {
+    clearTimeout(record.timer);
+    record.node.remove();
+    meteors.delete(record);
+  }
+  function clearTrail() {
+    trailPoint = null; trailAt = -Infinity;
+    for (const record of meteors) removeMeteor(record);
+  }
+  function emitMeteor(px, py, angle, length) {
+    if (meteors.size >= 18) removeMeteor(meteors.values().next().value);
+    const node = document.createElement('span');
+    node.className = 'cz-cursor-meteor';
+    node.setAttribute('aria-hidden', 'true');
+    node.style.left = px + 'px';
+    node.style.top = py + 'px';
+    node.style.setProperty('--cz-meteor-angle', angle + 'deg');
+    node.style.setProperty('--cz-meteor-length', length + 'px');
+    const record = {node, timer:null};
+    meteors.add(record);
+    document.body.append(node);
+    record.timer = setTimeout(() => removeMeteor(record), 520);
+  }
+  function moveWithTrail(event) {
+    move(event);
+    if (!shown || reduced.matches) { clearTrail(); return; }
+    const px = event.clientX, py = event.clientY;
+    if (!trailPoint) { trailPoint = {x:px,y:py}; return; }
+    const dx = px - trailPoint.x, dy = py - trailPoint.y;
+    const distance = Math.hypot(dx,dy), now = performance.now();
+    if (distance < 10 || now - trailAt < 28) return;
+    const angle = Math.atan2(dy,dx) * 180 / Math.PI;
+    // A longer streak for faster movement, with a bounded glow and lifetime.
+    emitMeteor(px, py, angle, Math.min(46, Math.max(18, distance * .85)));
+    trailAt = now;
+    trailPoint = {x:px,y:py};
+  }
   function hide() {
+    clearTrail();
     shown = false;
     cancelRelease();
     setFace(false);
@@ -75,7 +116,7 @@
   visual.onerror = hide;
   visual.dataset.closed = 'false';
   visual.src = openFace;
-  document.addEventListener('pointermove', move, {passive:true});
+  document.addEventListener('pointermove', moveWithTrail, {passive:true});
   document.addEventListener('pointerover', move, {passive:true});
   document.addEventListener('pointerdown', press, {passive:true});
   window.addEventListener('pointerup', release, {passive:true,capture:true});
@@ -91,5 +132,5 @@
   }, {passive:true,capture:true});
   fine.addEventListener('change', hide);
   forced.addEventListener('change', hide);
-  reduced.addEventListener('change', () => { if (bounce) { bounce.cancel(); bounce = null; } });
+  reduced.addEventListener('change', () => { clearTrail(); if (bounce) { bounce.cancel(); bounce = null; } });
 })();

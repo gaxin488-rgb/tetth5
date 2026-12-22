@@ -6,7 +6,7 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
   class Element { constructor(native=false){this.native=native;} closest(){return this.native?this:null;} }
   const docEvents = {}, winEvents={}, classes=new Set(), mediaEvents={};
   let visual, animationCount=0, cancelled=0, now=0, nextTimer=0;
-  const timers=new Map();
+  const timers=new Map(), particles=new Set();
   class FakeImage extends Element {
     constructor(width){super();this.style={};this.dataset={};if(width===32)visual=this;}
     setAttribute(){}
@@ -14,13 +14,13 @@ const run = ({fine=true,reduced=false,forced=false}={}) => {
     get src(){return this._src;}
     animate(){animationCount++;return {cancel(){cancelled++;}};}
   }
-  const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){assert.equal(n,visual)}};
-  const doc={body,hidden:false,fullscreenElement:null,addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
+  const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){if(n!==visual)particles.add(n)}};
+  const doc={body,hidden:false,fullscreenElement:null,createElement(){return {style:{setProperty(k,v){this[k]=v;}},setAttribute(){},remove(){particles.delete(this);}};},addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){return new Element()}};
   const queries={'(any-pointer: fine)':fine,'(prefers-reduced-motion: reduce)':reduced,'(forced-colors: active)':forced};
   const win={matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
   runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,winEvents,event,doc,Element,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
+  return {visual,classes,docEvents,winEvents,event,doc,Element,particles,animations:()=>animationCount,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}}};
 };
 const r=run();
 assert.equal(r.visual.hidden,true);
@@ -65,4 +65,30 @@ assert.equal(still.visual.dataset.closed,'false');
 for(const opts of [{fine:false},{forced:true}]){
   const native=run(opts);native.docEvents.pointerdown(native.event);assert.equal(native.visual.hidden,true);
 }
-console.log('PASS Popcat exact asset, mouse hotspot, click, native controls, reduced motion, touch');
+// Fast pointer motion emits at most a bounded set of transient meteor sprites.
+const trail=run();
+trail.docEvents.pointermove(trail.event);
+assert.equal(trail.particles.size,0);
+trail.advance(30); trail.docEvents.pointermove({...trail.event,clientX:55});
+assert.equal(trail.particles.size,1);
+const first=[...trail.particles][0];
+assert.equal(first.className,'cz-cursor-meteor');
+assert.equal(first.style['--cz-meteor-angle'],'0deg');
+trail.docEvents.pointermove({...trail.event,clientX:75});
+assert.equal(trail.particles.size,1); // throttle
+for(let i=1;i<=25;i++){trail.advance(28);trail.docEvents.pointermove({...trail.event,clientX:75+i*20});}
+assert.ok(trail.particles.size<=18);
+trail.advance(600);
+assert.equal(trail.particles.size,0);
+trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:700});
+assert.equal(trail.particles.size,1);
+trail.docEvents.pointermove({...trail.event,target:new trail.Element(true)});
+assert.equal(trail.particles.size,0);
+trail.docEvents.pointermove(trail.event);
+trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:70});
+trail.winEvents.hashchange();
+assert.equal(trail.particles.size,0);
+still.docEvents.pointermove(still.event);still.advance(30);still.docEvents.pointermove({...still.event,clientX:80});
+assert.equal(still.particles.size,0);
+console.log('PASS Popcat cursor state, native controls, reduced motion, bounded meteor trail and cleanup');
+

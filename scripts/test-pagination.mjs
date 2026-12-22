@@ -97,7 +97,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=15-popcat-close/);
+assert.match(shell,/premium\.css\?v=16-meteor-trail/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -453,6 +453,9 @@ assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\
 assert.match(premiumCSS,/transition-behavior:allow-discrete/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
 
-assert.match(shell,/popcat-cursor\.js\?v=2/);
+assert.match(shell,/popcat-cursor\.js\?v=3/);
 assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
 await import('./test-popcat-cursor.mjs');
+
+assert.match(premiumCSS,/\.cz-cursor-meteor\{[^}]*pointer-events:none/);
+assert.match(premiumCSS,/@keyframes cz-meteor-fade/);
