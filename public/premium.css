@@ -360,3 +360,23 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   .site-header .search-toggle:hover>svg,.poster-play .cz-icon{scale:1}
   html.cz-crossfade::view-transition-group(*),html.cz-crossfade::view-transition-old(*),html.cz-crossfade::view-transition-new(*){animation-duration:0s}
 }
+
+/* Popcat uses the exact 32px source image, with click-through hit testing.
+   Native cursors remain available for form controls, video and touch. */
+#cz-popcat-cursor{
+  position:fixed;
+  top:0;
+  left:0;
+  width:32px;
+  height:32px;
+  max-width:none;
+  z-index:2147483647;
+  transform-origin:0 0;
+  pointer-events:none;
+  user-select:none;
+  -webkit-user-drag:none;
+}
+#cz-popcat-cursor[hidden]{display:none!important}
+@media (any-pointer:fine){
+  body.cz-popcat-active,body.cz-popcat-active *{cursor:none!important}
+}
