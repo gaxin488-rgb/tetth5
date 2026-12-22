@@ -97,7 +97,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=18-meteor-visible-fallback/);
+assert.match(shell,/premium\.css\?v=19-meteor-line/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -453,7 +453,7 @@ assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\
 assert.match(premiumCSS,/transition-behavior:allow-discrete/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
 
-assert.match(shell,/popcat-cursor\.js\?v=4/);
+assert.match(shell,/popcat-cursor\.js\?v=5/);
 assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
 await import('./test-popcat-cursor.mjs');
 
@@ -463,3 +463,6 @@ assert.match(premiumCSS,/@keyframes cz-meteor-fade/);
 // sprite must remain visible without relying on any CSS animation.
 assert.match(premiumCSS,/\.cz-cursor-meteor\{[^}]*opacity:1;[^}]*animation:cz-meteor-fade/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\.cz-cursor-meteor\{opacity:1;animation:none\}/);
+
+assert.match(premiumCSS,/\.cz-cursor-meteor\{[^}]*height:3px;[^}]*transform-origin:0 50%;[^}]*transform:translateY\(-50%\) rotate/);
+assert.doesNotMatch(premiumCSS,/\.cz-cursor-meteor::(?:before|after)/);

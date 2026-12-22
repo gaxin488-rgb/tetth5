@@ -393,45 +393,28 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   clip-path:polygon(0 0,100% 0,100% 48%,80% 57%,62% 60%,45% 61%,29% 58%,14% 48%,0 43%);
 }
 
-/* Brilliant gold shooting stars, positioned outside the Popcat picture. */
+/* Slim connected golden trail behind the Popcat, with no star head. */
 .cz-cursor-meteor{
   position:fixed;
   display:block;
-  width:var(--cz-meteor-length,40px);
-  height:14px;
+  width:var(--cz-meteor-length,0px);
+  height:3px;
+  border-radius:999px;
+  background:#ffdc99;
+  box-shadow:0 0 5px #ffbf67,0 0 9px #ffd48c80;
   z-index:2147483646;
   pointer-events:none;
   user-select:none;
-  transform-origin:100% 50%;
-  transform:translate(-100%,-50%) rotate(var(--cz-meteor-angle,0deg));
-  /* Keep a visible fallback even when another stylesheet disables animation. */
+  transform-origin:0 50%;
+  transform:translateY(-50%) rotate(var(--cz-meteor-angle,0deg));
   opacity:1;
-  animation:cz-meteor-fade 800ms ease-out both;
-}
-.cz-cursor-meteor::before{
-  content:"";
-  position:absolute;
-  left:0;right:1px;top:5px;
-  height:4px;
-  border-radius:50%;
-  background:linear-gradient(90deg,transparent 0%,#bd6c1f55 25%,#ffc367 68%,#fff5d4 100%);
-  box-shadow:0 0 10px rgba(245,187,97,.7),0 0 4px #ffe4a0;
-}
-.cz-cursor-meteor::after{
-  content:"";
-  position:absolute;
-  inset:0 -5px 0 auto;
-  width:14px;
-  background:#fff9db;
-  clip-path:polygon(50% 0,63% 36%,100% 50%,63% 64%,50% 100%,37% 64%,0 50%,37% 36%);
+  animation:cz-meteor-fade 500ms linear both;
 }
 @keyframes cz-meteor-fade{
-  0%,12%{opacity:1}
-  45%{opacity:.8}
+  0%,10%{opacity:1}
   100%{opacity:0}
 }
-/* cinema.css disables all CSS animation with !important in reduced motion.
-   Keep a static visible star until the existing 420 ms cleanup timer runs. */
+/* Respect the site's reduced-motion reset while keeping the line visible. */
 @media(prefers-reduced-motion:reduce){
   .cz-cursor-meteor{opacity:1;animation:none}
 }

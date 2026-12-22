@@ -30,7 +30,8 @@
     visual.src = closed ? closedFace : openFace;
   }
   function cancelRelease() { if (releaseTimer !== null) { clearTimeout(releaseTimer); releaseTimer = null; } }
-  // Bounded meteor particles: no global RAF loop, never capture a click.
+  // Connected line segments follow the visual center of the 32px Popcat.
+  // No global RAF loop, never capture a click.
   const meteors = new Set();
   let trailPoint = null, trailAt = -Infinity;
   function removeMeteor(record) {
@@ -43,7 +44,7 @@
     for (const record of meteors) removeMeteor(record);
   }
   function emitMeteor(px, py, angle, length) {
-    if (meteors.size >= 24) removeMeteor(meteors.values().next().value);
+    if (meteors.size >= 48) removeMeteor(meteors.values().next().value);
     const node = document.createElement('span');
     node.className = 'cz-cursor-meteor';
     node.setAttribute('aria-hidden', 'true');
@@ -54,21 +55,19 @@
     const record = {node, timer:null};
     meteors.add(record);
     document.body.append(node);
-    record.timer = setTimeout(() => removeMeteor(record), reduced.matches ? 420 : 840);
+    record.timer = setTimeout(() => removeMeteor(record), reduced.matches ? 320 : 540);
   }
   function moveWithTrail(event) {
     move(event);
     if (!shown) { clearTrail(); return; }
-    const px = event.clientX, py = event.clientY;
+    const px = event.clientX + 16, py = event.clientY + 16;
     if (!trailPoint) { trailPoint = {x:px,y:py}; return; }
     const dx = px - trailPoint.x, dy = py - trailPoint.y;
     const distance = Math.hypot(dx,dy), now = performance.now();
-    if (distance < 5 || now - trailAt < 20) return;
+    if (distance < 2 || now - trailAt < 12) return;
     const angle = Math.atan2(dy,dx) * 180 / Math.PI;
-    // A longer streak for faster movement, with a bounded glow and lifetime.
-    // Emit slightly behind the hotspot so the Popcat picture cannot hide the star.
-    const ux = dx / distance, uy = dy / distance;
-    emitMeteor(px - ux * 18, py - uy * 18, angle, Math.min(78, Math.max(36, distance * .95)));
+    // Start at the previous center, end exactly at the current center.
+    emitMeteor(trailPoint.x, trailPoint.y, angle, distance);
     trailAt = now;
     trailPoint = {x:px,y:py};
   }

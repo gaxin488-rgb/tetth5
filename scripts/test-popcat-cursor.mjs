@@ -74,10 +74,27 @@ assert.equal(trail.particles.size,1);
 const first=[...trail.particles][0];
 assert.equal(first.className,'cz-cursor-meteor');
 assert.equal(first.style['--cz-meteor-angle'],'0deg');
+assert.equal(first.style.left,'51px');
+assert.equal(first.style.top,'66px');
+assert.equal(first.style['--cz-meteor-length'],'20px');
+trail.advance(15);
+trail.docEvents.pointermove({...trail.event,clientX:55,clientY:80});
+const vertical=[...trail.particles][1];
+assert.equal(vertical.style.left,'71px');
+assert.equal(vertical.style.top,'66px');
+assert.equal(vertical.style['--cz-meteor-angle'],'90deg');
+assert.equal(vertical.style['--cz-meteor-length'],'30px');
+trail.advance(15);
+trail.docEvents.pointermove({...trail.event,clientX:25,clientY:40});
+const diagonal=[...trail.particles][2];
+assert.equal(diagonal.style.left,'71px');
+assert.equal(diagonal.style.top,'96px');
+assert.equal(diagonal.style['--cz-meteor-length'],'50px');
+assert.ok(Math.abs(parseFloat(diagonal.style['--cz-meteor-angle']) - Math.atan2(-40,-30)*180/Math.PI)<.001);
 trail.docEvents.pointermove({...trail.event,clientX:75});
-assert.equal(trail.particles.size,1); // throttle
+assert.equal(trail.particles.size,3); // throttle
 for(let i=1;i<=25;i++){trail.advance(28);trail.docEvents.pointermove({...trail.event,clientX:75+i*20});}
-assert.ok(trail.particles.size<=24);
+assert.ok(trail.particles.size<=48);
 trail.advance(900);
 assert.equal(trail.particles.size,0);
 trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:700});
@@ -89,8 +106,8 @@ trail.advance(30);trail.docEvents.pointermove({...trail.event,clientX:70});
 trail.winEvents.hashchange();
 assert.equal(trail.particles.size,0);
 still.docEvents.pointermove(still.event);still.advance(30);still.docEvents.pointermove({...still.event,clientX:80});
-assert.equal(still.particles.size,1); // reduced motion keeps a static visible star until cleanup
+assert.equal(still.particles.size,1); // reduced motion keeps a static visible line until cleanup
 still.advance(450);
 assert.equal(still.particles.size,0);
-console.log('PASS Popcat cursor state, native controls, visible reduced-motion meteor, bounded trail and cleanup');
+console.log('PASS Popcat cursor state, native controls, visible and aligned reduced-motion meteor line, bounded trail and cleanup');
 
