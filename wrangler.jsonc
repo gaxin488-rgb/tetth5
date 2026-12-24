@@ -18,7 +18,13 @@
     "binding": "VIDEO_BUCKET",
     "bucket_name": "cinezero-media"
   }],
+  "ratelimits": [{
+    "name": "VIDEO_BULK_LIMITER",
+    "namespace_id": "2026122401",
+    "simple": { "limit": 60, "period": 60 }
+  }],
   "vars": {
+    "VIDEO_BULK_GUARD_MODE": "observe",
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
     "R2_STORAGE_LIMIT_GB": "9",

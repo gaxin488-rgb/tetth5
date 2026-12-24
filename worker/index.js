@@ -1,4 +1,5 @@
 import driveTest from "./drive-test.mjs";
+import { guardVideoRequest } from "./video-bulk-guard.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 
@@ -43,6 +44,9 @@ export default {
       });
     }
     try {
+      const videoGuard = await guardVideoRequest(request,env,url.pathname);
+      if (videoGuard.response) return videoGuard.response;
+      request=videoGuard.request;
       if (url.pathname === '/health' || url.pathname === '/api/health') {
         return json({ ok: true, service: 'cinezero', database: Boolean(env.DB), storage: Boolean(env.VIDEO_BUCKET), time: new Date().toISOString() });
       }

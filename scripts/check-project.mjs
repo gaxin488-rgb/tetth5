@@ -5,4 +5,5 @@ for (const file of required) { try { await access(file); console.log(`PASS ${fil
 try { const data=JSON.parse(await readFile('public/data/movies.json','utf8')); if(!Array.isArray(data)||data.length<1) throw new Error('movies.json rỗng'); console.log(`PASS movies=${data.length}`); } catch(e){console.error(`FAIL movies.json: ${e.message}`);failed=true}
 try { await import(new URL('../worker/index.js', import.meta.url)); console.log('PASS worker syntax'); } catch(e){console.error(`FAIL worker syntax: ${e.message}`);failed=true}
 try { await import('./test-pagination.mjs'); console.log('PASS pagination'); } catch(e){console.error(`FAIL pagination: ${e.stack || e.message}`);failed=true}
+try { await import('./test-video-bulk-guard.mjs'); console.log('PASS video bulk guard'); } catch(e){console.error(`FAIL video bulk guard: ${e.stack || e.message}`);failed=true}
 if (failed) process.exit(1); console.log('PROJECT_CHECK=PASS');
