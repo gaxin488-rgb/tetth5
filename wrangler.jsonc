@@ -24,7 +24,7 @@
     "simple": { "limit": 60, "period": 60 }
   }],
   "vars": {
-    "VIDEO_BULK_GUARD_MODE": "observe",
+    "VIDEO_BULK_GUARD_MODE": "enforce",
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
     "R2_STORAGE_LIMIT_GB": "9",
