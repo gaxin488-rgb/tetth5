@@ -602,55 +602,55 @@ LOW_DIALOGUE_PREFIXES = {
 
 PROFILES = {
     "drama_soft": {
-        "af": "highpass=f=70,dynaudnorm=p=0.9:m=6:s=10",
-        "vad_threshold": 0.14,
-        "min_speech_ms": 120,
-        "min_silence_ms": 400,
-        "speech_pad_ms": 450,
-        "no_speech_max": 0.80,
-        "log_prob_min": -1.20,
-        "compression_max": 2.4,
-        "min_cues_per_min": 2.5,
-        "min_cues_floor": 60,
-    },
-    "talk_amateur": {
-        "af": "highpass=f=85,dynaudnorm=p=0.9:m=10:s=5",
-        "vad_threshold": 0.22,
-        "min_speech_ms": 150,
-        "min_silence_ms": 450,
-        "speech_pad_ms": 350,
-        "no_speech_max": 0.72,
-        "log_prob_min": -1.00,
-        "compression_max": 2.4,
-        "min_cues_per_min": 2.0,
+        "af": "highpass=f=80,lowpass=f=8000,afftdn,dynaudnorm=p=0.9:m=6:s=10",
+        "vad_threshold": 0.5,
+        "rescue_vad_threshold": 0.14,
+        "min_silence_ms": 500,
+        "speech_pad_ms": 200,
+        "no_speech_max": 0.60,
+        "log_prob_min": -0.80,
+        "compression_max": 2.2,
+        "min_cues_per_min": 1.1,
         "min_cues_floor": 50,
     },
-    "low_dialogue": {
-        "af": "highpass=f=80,dynaudnorm=p=0.9:m=5:s=12",
-        "vad_threshold": 0.10,
-        "min_speech_ms": 100,
-        "min_silence_ms": 350,
-        "speech_pad_ms": 500,
-        "no_speech_max": 0.85,
-        "log_prob_min": -1.30,
-        "compression_max": 2.5,
-        "min_cues_per_min": 1.2,
+    "talk_amateur": {
+        "af": "highpass=f=80,lowpass=f=8000,afftdn,dynaudnorm=p=0.9:m=10:s=5",
+        "vad_threshold": 0.5,
+        "rescue_vad_threshold": 0.22,
+        "min_silence_ms": 500,
+        "speech_pad_ms": 200,
+        "no_speech_max": 0.60,
+        "log_prob_min": -0.80,
+        "compression_max": 2.2,
+        "min_cues_per_min": 1.0,
         "min_cues_floor": 45,
     },
+    "low_dialogue": {
+        "af": "highpass=f=80,lowpass=f=8000,afftdn,dynaudnorm=p=0.9:m=5:s=12",
+        "vad_threshold": 0.5,
+        "rescue_vad_threshold": 0.10,
+        "min_silence_ms": 500,
+        "speech_pad_ms": 200,
+        "no_speech_max": 0.60,
+        "log_prob_min": -0.80,
+        "compression_max": 2.2,
+        "min_cues_per_min": 0.7,
+        "min_cues_floor": 30,
+    },
     "default": {
-        "af": "highpass=f=80,dynaudnorm=p=0.9:m=8:s=8",
-        "vad_threshold": 0.15,
-        "min_speech_ms": 120,
-        "min_silence_ms": 400,
-        "speech_pad_ms": 400,
-        "no_speech_max": 0.80,
-        "log_prob_min": -1.20,
-        "compression_max": 2.4,
-        "min_cues_per_min": 2.0,
-        "min_cues_floor": 55,
+        "af": "highpass=f=80,lowpass=f=8000,afftdn,dynaudnorm=p=0.9:m=8:s=8",
+        "vad_threshold": 0.5,
+        "rescue_vad_threshold": 0.15,
+        "min_silence_ms": 500,
+        "speech_pad_ms": 200,
+        "no_speech_max": 0.60,
+        "log_prob_min": -0.80,
+        "compression_max": 2.2,
+        "min_cues_per_min": 1.0,
+        "min_cues_floor": 45,
     },
 }
-BOOST_FALLBACK_AF = "highpass=f=60,lowpass=f=7500,dynaudnorm=p=0.92:m=12:s=8"
+BOOST_FALLBACK_AF = "highpass=f=80,lowpass=f=8000,afftdn,dynaudnorm=p=0.92:m=12:s=8"
 
 HALLUCINATION_RE = re.compile(
     r"^(?:ご視聴ありがとうございました|ご視聴ありがとうございまし|"
@@ -659,8 +659,11 @@ HALLUCINATION_RE = re.compile(
     r"ご覧いただきありがとうございました|字幕(?:作成|制作).*|"
     r"MBC 뉴스|시청해 주셔서 감사합니다)[。!！?？…・\s]*$"
 )
+HALLUCINATION_SUB_RE = re.compile(r"(?:ご視聴|おやすみなさい|チャンネル登録|高評価をお願)")
 ONLY_PUNCT_RE = re.compile(r"^[\s。、.,!！?？…・ー〜~♪♫♥♡]+$")
 REPEAT_CHAR_RE = re.compile(r"(.{1,4})\1{6,}")
+JA_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+LATIN_ONLY_RE = re.compile(r"^[A-Za-z0-9\s.,!?'\"’\-:;()♪~]+$")
 
 
 def detect_profile(code: str) -> tuple[str, dict]:
@@ -679,7 +682,11 @@ def clean_text(raw: str) -> str:
     text = re.sub(r"\s+", " ", str(raw or "")).strip()
     if not text or ONLY_PUNCT_RE.match(text) or HALLUCINATION_RE.match(text):
         return ""
+    if len(text) <= 40 and HALLUCINATION_SUB_RE.search(text):
+        return ""
     if REPEAT_CHAR_RE.search(text):
+        return ""
+    if not JA_CHAR_RE.search(text) and LATIN_ONLY_RE.match(text):
         return ""
     return text
 
@@ -696,9 +703,9 @@ def filter_chunk_segments(
     repeat_cnt: int = 0,
     last_st: float = -999.0,
 ) -> tuple[list[tuple[float, float, str]], str, int, float]:
-    no_speech_max = 0.90 if relaxed else float(prof.get("no_speech_max", 0.80))
-    log_prob_min = -1.45 if relaxed else float(prof.get("log_prob_min", -1.20))
-    compression_max = 2.6 if relaxed else float(prof.get("compression_max", 2.4))
+    no_speech_max = 0.78 if relaxed else float(prof.get("no_speech_max", 0.60))
+    log_prob_min = -1.15 if relaxed else float(prof.get("log_prob_min", -0.80))
+    compression_max = 2.2
     cutoff = offset + chunk_sec
 
     kept: list[tuple[float, float, str]] = []
@@ -707,6 +714,10 @@ def filter_chunk_segments(
     cur_last_st = last_st
 
     for seg in raw_segs:
+        seg_start = max(0.0, float(seg.get("start") or 0.0))
+        seg_end = max(seg_start + 0.1, float(seg.get("end") or (seg_start + 1.0)))
+        if (seg_end - seg_start) >= 28.0:
+            continue
         text = clean_text(seg.get("text"))
         if not text:
             continue
@@ -720,8 +731,8 @@ def filter_chunk_segments(
         if comp is not None and float(comp) > compression_max:
             continue
 
-        st = offset + max(0.0, float(seg.get("start") or 0.0))
-        en = offset + max(float(seg.get("start") or 0.0) + 0.1, float(seg.get("end") or (float(seg.get("start") or 0.0) + 1.0)))
+        st = offset + seg_start
+        en = offset + seg_end
         if offset > 0 and st < offset + 0.5:
             continue
         if offset + chunk_sec < duration and st >= cutoff:
@@ -909,31 +920,39 @@ class GroqPool:
         p = prof or PROFILES["default"]
         t0 = time.time()
 
-        def _run(use_vad: bool) -> list[dict]:
+        def _run(rescue: bool) -> list[dict]:
             kwargs = {
                 "language": "ja",
                 "beam_size": 1,
                 "condition_on_previous_text": False,
-                "repetition_penalty": 1.08,
-                "compression_ratio_threshold": float(p.get("compression_max", 2.4)),
+                "repetition_penalty": 1.15,
+                "no_repeat_ngram_size": 3,
+                "compression_ratio_threshold": 2.2,
+                "word_timestamps": True,
+                "hallucination_silence_threshold": 1.5,
+                "temperature": 0.0,
+                "vad_filter": True,
             }
-            if use_vad:
+            if not rescue:
                 kwargs.update(
-                    vad_filter=True,
                     vad_parameters={
-                        "threshold": float(p.get("vad_threshold", 0.15)),
-                        "min_speech_duration_ms": int(p.get("min_speech_ms", 120)),
-                        "min_silence_duration_ms": int(p.get("min_silence_ms", 400)),
-                        "speech_pad_ms": int(p.get("speech_pad_ms", 400)),
+                        "threshold": float(p.get("vad_threshold", 0.5)),
+                        "min_silence_duration_ms": int(p.get("min_silence_ms", 500)),
+                        "speech_pad_ms": int(p.get("speech_pad_ms", 200)),
                     },
-                    no_speech_threshold=float(p.get("no_speech_max", 0.80)),
-                    log_prob_threshold=float(p.get("log_prob_min", -1.20)),
+                    no_speech_threshold=0.6,
+                    log_prob_threshold=-0.8,
                 )
             else:
                 kwargs.update(
-                    vad_filter=False,
-                    no_speech_threshold=0.88,
-                    log_prob_threshold=-1.35,
+                    vad_parameters={
+                        "threshold": float(p.get("rescue_vad_threshold", 0.15)),
+                        "min_speech_duration_ms": 120,
+                        "min_silence_duration_ms": 400,
+                        "speech_pad_ms": 300,
+                    },
+                    no_speech_threshold=0.75,
+                    log_prob_threshold=-1.1,
                 )
             segments_iter, _ = model.transcribe(str(mp3_path), **kwargs)
             return [
@@ -946,21 +965,21 @@ class GroqPool:
                     "compression_ratio": float(getattr(s, "compression_ratio", 1.0) or 1.0),
                 }
                 for s in segments_iter
-                if clean_text(s.text)
+                if (float(s.end) - float(s.start)) < 28.0 and clean_text(s.text)
             ]
 
-        segs = _run(use_vad=True)
+        segs = _run(rescue=False)
         try:
             dur_min = get_duration(mp3_path) / 60.0
         except Exception:
             dur_min = CHUNK_SEC / 60.0
-        min_local = max(4, int(dur_min * float(p.get("min_cues_per_min", 2.0)) * 0.6))
+        min_local = max(4, int(dur_min * float(p.get("min_cues_per_min", 1.0)) * 0.6))
         if dur_min >= 3.0 and len(segs) < min_local:
             print(
-                f"    [LOCAL RETRY NO-VAD] {mp3_path.name}: {len(segs)} < {min_local} cues ({dur_min:.1f}m)",
+                f"    [LOCAL RESCUE VAD] {mp3_path.name}: {len(segs)} < {min_local} cues ({dur_min:.1f}m)",
                 flush=True,
             )
-            segs2 = _run(use_vad=False)
+            segs2 = _run(rescue=True)
             if len(segs2) > len(segs):
                 segs = segs2
         print(
