@@ -600,54 +600,54 @@ LOW_DIALOGUE_PREFIXES = {
     "CND", "DCOL", "DGL", "GNI", "BDD", "BF", "FCT", "MNSE", "MVG", "VICD",
 }
 
-AUDIO_AF_STANDARD = "highpass=f=100,lowpass=f=7500,afftdn,dynaudnorm=f=150:g=15:p=0.85:m=6:s=12"
+AUDIO_AF_STANDARD = "highpass=f=80,dynaudnorm=f=150:g=15:p=0.9:m=12:s=8"
 
 PROFILES = {
     "drama_soft": {
         "af": AUDIO_AF_STANDARD,
-        "vad_threshold": 0.42,
-        "rescue_vad_threshold": 0.28,
+        "vad_threshold": 0.25,
+        "rescue_vad_threshold": 0.12,
         "min_silence_ms": 600,
         "speech_pad_ms": 250,
-        "no_speech_max": 0.60,
-        "log_prob_min": -0.80,
-        "compression_max": 2.0,
+        "no_speech_max": 0.65,
+        "log_prob_min": -1.00,
+        "compression_max": 2.4,
         "min_cues_per_min": 1.1,
         "min_cues_floor": 40,
     },
     "talk_amateur": {
         "af": AUDIO_AF_STANDARD,
-        "vad_threshold": 0.42,
-        "rescue_vad_threshold": 0.28,
+        "vad_threshold": 0.25,
+        "rescue_vad_threshold": 0.12,
         "min_silence_ms": 600,
         "speech_pad_ms": 250,
-        "no_speech_max": 0.60,
-        "log_prob_min": -0.80,
-        "compression_max": 2.0,
+        "no_speech_max": 0.65,
+        "log_prob_min": -1.00,
+        "compression_max": 2.4,
         "min_cues_per_min": 1.0,
         "min_cues_floor": 40,
     },
     "low_dialogue": {
         "af": AUDIO_AF_STANDARD,
-        "vad_threshold": 0.42,
-        "rescue_vad_threshold": 0.28,
+        "vad_threshold": 0.25,
+        "rescue_vad_threshold": 0.12,
         "min_silence_ms": 600,
         "speech_pad_ms": 250,
-        "no_speech_max": 0.60,
-        "log_prob_min": -0.80,
-        "compression_max": 2.0,
+        "no_speech_max": 0.65,
+        "log_prob_min": -1.00,
+        "compression_max": 2.4,
         "min_cues_per_min": 0.7,
         "min_cues_floor": 30,
     },
     "default": {
         "af": AUDIO_AF_STANDARD,
-        "vad_threshold": 0.42,
-        "rescue_vad_threshold": 0.28,
+        "vad_threshold": 0.25,
+        "rescue_vad_threshold": 0.12,
         "min_silence_ms": 600,
         "speech_pad_ms": 250,
-        "no_speech_max": 0.60,
-        "log_prob_min": -0.80,
-        "compression_max": 2.0,
+        "no_speech_max": 0.65,
+        "log_prob_min": -1.00,
+        "compression_max": 2.4,
         "min_cues_per_min": 1.0,
         "min_cues_floor": 40,
     },
@@ -687,7 +687,8 @@ BREATH_RE = re.compile(
     r"^(?:はぁ+っ?|はっ|ふぅ+|あぁ+|んっ?|うっ|あっ|おっ|いっ|ふっ|はー+)"
     r"(?:[\s、。…・,!?！？]*(?:はぁ+っ?|はっ|ふぅ+|あぁ+|んっ?|うっ|あっ|おっ|いっ|ふっ|はー+))*$"
 )
-INTERNAL_LOOP_RE = re.compile(r"(.{1,12}?)\1{3,}")
+INTERNAL_LOOP_RE = re.compile(r"(.{3,15}?)\1{3,}")
+SHORT_CHAR_LOOP_RE = re.compile(r"(.{1,2})\1{5,}")
 
 
 def detect_profile(code: str) -> tuple[str, dict]:
@@ -706,15 +707,13 @@ def clean_text(raw: str, dur: float = 0.0) -> str:
     text = re.sub(r"\s+", " ", str(raw or "")).strip()
     if not text:
         return ""
-    if dur >= 28.0:
-        return ""
     text = HARD_SUB_RE.sub("", text).strip(" 、。…・")
     text = re.sub(r"^(?:[あうえんっー〜]{4,}|(?:はぁ|はっ){3,})\s*", "", text).strip()
     if not text:
         return ""
     if SOFT_HALLUCINATION_EXACT_RE.match(text):
         return ""
-    if dur >= 15.0 and len(text) < 15:
+    if (dur >= 28.0 and len(text) < 25) or (dur >= 15.0 and len(text) < 12):
         return ""
     if not JA_CHAR_RE.search(text) and LATIN_ONLY_RE.match(text):
         return ""
@@ -722,6 +721,11 @@ def clean_text(raw: str, dur: float = 0.0) -> str:
         return ""
     if INTERNAL_LOOP_RE.search(text):
         return ""
+    if SHORT_CHAR_LOOP_RE.search(text):
+        cleaned = SHORT_CHAR_LOOP_RE.sub("", text).strip(" 、。…・")
+        if len(cleaned) < 2:
+            return ""
+        text = cleaned
     return text
 
 
@@ -737,9 +741,9 @@ def filter_chunk_segments(
     repeat_cnt: int = 0,
     last_st: float = -999.0,
 ) -> tuple[list[tuple[float, float, str]], str, int, float]:
-    no_speech_max = 0.65 if relaxed else float(prof.get("no_speech_max", 0.60))
-    log_prob_min = -1.00 if relaxed else float(prof.get("log_prob_min", -0.80))
-    compression_max = 2.0
+    no_speech_max = 0.80 if relaxed else float(prof.get("no_speech_max", 0.65))
+    log_prob_min = None if relaxed else float(prof.get("log_prob_min", -1.00))
+    compression_max = float(prof.get("compression_max", 2.4))
     cutoff = offset + chunk_sec
 
     kept: list[tuple[float, float, str]] = []
@@ -758,7 +762,7 @@ def filter_chunk_segments(
         if no_speech is not None and float(no_speech) > no_speech_max:
             continue
         avg_lp = seg.get("avg_logprob")
-        if avg_lp is not None and float(avg_lp) < log_prob_min:
+        if log_prob_min is not None and avg_lp is not None and float(avg_lp) < log_prob_min:
             continue
         comp = seg.get("compression_ratio")
         if comp is not None and float(comp) > compression_max:
