@@ -713,7 +713,7 @@ def clean_text(raw: str, dur: float = 0.0) -> str:
         return ""
     if SOFT_HALLUCINATION_EXACT_RE.match(text):
         return ""
-    if (dur >= 28.0 and len(text) < 25) or (dur >= 15.0 and len(text) < 12):
+    if dur >= 30.0 or (dur >= 28.0 and len(text) < 25) or (dur >= 15.0 and len(text) < 12):
         return ""
     if not JA_CHAR_RE.search(text) and LATIN_ONLY_RE.match(text):
         return ""
