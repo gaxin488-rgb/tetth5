@@ -56,6 +56,7 @@ jobs:
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
           MAX_SHARDS: "2"
+          MAX_RERUN_PER_RUN: "120"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           FORCE_FLAG=""
@@ -131,7 +132,7 @@ jobs:
         if: always()
         with:
           name: groq-ja-srt-shard-${{ matrix.shard }}
-          path: /tmp/new_srts/*.ja.srt
+          path: /tmp/new_srts
           if-no-files-found: ignore
 
   commit:
@@ -153,7 +154,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add subtitles/ja-groq/*.ja.srt || true
+          git add subtitles/ja-groq/*.ja.srt subtitles/ja-groq/rerun_done/*.ok || true
           if ! git diff --cached --quiet; then
             git commit -m "Add Groq Whisper Japanese SRTs for Drive batch"
             git pull --rebase origin main

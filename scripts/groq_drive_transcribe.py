@@ -803,6 +803,9 @@ _OAUTH_CACHE = {"token": "", "expires_at": 0.0}
 DRIVE_ROOT_ID = "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"  # 2ten.dpdns.org root folder
 DEFAULT_MIN_BATCH = 10
 DEFAULT_MAX_WAIT_HOURS = 12.0
+RERUN_QUEUE_FILE = Path(__file__).with_name("rerun_clean_queue.json")
+RERUN_DONE_DIR = OUT_DIR / "rerun_done"
+MAX_RERUN_PER_RUN = int(os.environ.get("MAX_RERUN_PER_RUN", "120") or "120")
 
 
 def get_drive_upload_token() -> str | None:
@@ -845,7 +848,7 @@ def get_drive_token() -> str:
     sys.exit("Missing GDRIVE_OAUTH_JSON and DRIVE_SERVICE_JSON secrets")
 
 
-def upload_srt_to_drive(folder_id: str, srt_path: Path):
+def upload_srt_to_drive(folder_id: str, srt_path: Path, overwrite: bool = False):
     for attempt in range(1, 6):
         try:
             token = get_drive_upload_token()
@@ -865,14 +868,40 @@ def upload_srt_to_drive(folder_id: str, srt_path: Path):
                 timeout=30,
             )
             check.raise_for_status()
-            existing = [x for x in check.json().get("files", []) if int(x.get("size") or 0) > 200]
-            if existing:
+            all_same = check.json().get("files", [])
+            existing = [x for x in all_same if int(x.get("size") or 0) > 200]
+            content = srt_path.read_bytes()
+
+            if existing and not overwrite:
                 print(f"  [DRIVE EXISTS] {srt_path.name} already in folder {folder_id} (id={existing[0]['id']})", flush=True)
                 return
 
+            if overwrite and all_same:
+                target_id = (existing[0] if existing else all_same[0])["id"]
+                up = requests.patch(
+                    f"https://www.googleapis.com/upload/drive/v3/files/{target_id}",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "text/plain; charset=UTF-8",
+                    },
+                    params={"uploadType": "media", "supportsAllDrives": "true", "fields": "id,name"},
+                    data=content,
+                    timeout=60,
+                )
+                if up.status_code in (200, 201):
+                    fid = up.json().get("id", target_id)
+                    print(f"  [DRIVE OVERWRITE OK] Updated {srt_path.name} in folder {folder_id} (id={fid})", flush=True)
+                    return
+                if up.status_code == 429 or up.status_code >= 500 or (
+                    up.status_code == 403 and ("rateLimit" in up.text or "Quota" in up.text)
+                ):
+                    print(f"  [DRIVE RETRY {attempt}] PATCH HTTP {up.status_code}: {up.text[:160]}", flush=True)
+                    time.sleep(min(60, 8 * attempt))
+                    continue
+                print(f"  [DRIVE PATCH FALLBACK] HTTP {up.status_code}, falling back to new upload", flush=True)
+
             boundary = f"----tetth5srt{int(time.time() * 1000)}"
             meta = json.dumps({"name": srt_path.name, "parents": [folder_id]}).encode("utf-8")
-            content = srt_path.read_bytes()
             body = (
                 f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
                 + meta
@@ -1247,19 +1276,39 @@ def run_discover(
 
     actress_folders = [f for f in by_parent.get(DRIVE_ROOT_ID, []) if f["name"].strip().lower() != "yosuga no sora"]
     movie_folders: dict[str, dict] = {}
+    folder_ids_by_relpath: dict[str, list[str]] = {}
     for af in actress_folders:
         for mf in by_parent.get(af["id"], []):
             movie_folders[mf["id"]] = mf
+            rel = f"{af['name']}/{mf['name']}".strip().lower()
+            folder_ids_by_relpath.setdefault(rel, []).append(mf["id"])
 
     mp3s = [f for f in drive_list_all(token, "trashed = false and name contains '.mp3'", "id, name, parents, createdTime, modifiedTime, size") if f["name"].lower().endswith(".mp3")]
-    srts = [f for f in drive_list_all(token, "trashed = false and name contains '.srt'", "id, name, parents, size") if f["name"].lower().endswith(".srt") and int(f.get("size") or 0) > 200]
+    srts = [f for f in drive_list_all(token, "trashed = false and name contains '.srt'", "id, name, parents, size, modifiedTime") if f["name"].lower().endswith(".srt") and not f["name"].lower().endswith(".lock") and int(f.get("size") or 0) > 200]
     srt_parents = {p for f in srts for p in (f.get("parents") or [])}
+    latest_srt_dt_by_parent: dict[str, datetime] = {}
+    for f in srts:
+        mt_raw = f.get("modifiedTime") or ""
+        try:
+            mt_dt = datetime.fromisoformat(mt_raw.replace("Z", "+00:00"))
+        except Exception:
+            continue
+        for p in (f.get("parents") or []):
+            if p not in latest_srt_dt_by_parent or mt_dt > latest_srt_dt_by_parent[p]:
+                latest_srt_dt_by_parent[p] = mt_dt
 
     mp3_by_parent: dict[str, list[dict]] = {}
+    folder_ids_by_code: dict[str, list[str]] = {}
     for f in mp3s:
         for p in (f.get("parents") or []):
             if p in movie_folders:
                 mp3_by_parent.setdefault(p, []).append(f)
+    for fid, mf in movie_folders.items():
+        if fid not in mp3_by_parent:
+            continue
+        best_mp3 = max(mp3_by_parent[fid], key=lambda x: int(x.get("size") or 0))
+        c = extract_movie_code(mf["name"], best_mp3["name"])
+        folder_ids_by_code.setdefault(c.upper(), []).append(fid)
 
     only = {c.strip().upper() for c in re.split(r"[\s,]+", only_codes_raw) if c.strip()} if only_codes_raw else set()
 
@@ -1288,7 +1337,7 @@ def run_discover(
         except Exception:
             mp3_dt = datetime.now(timezone.utc)
 
-        entry = pending_by_code.setdefault(code, {"code": code, "folder_ids": [], "folder_names": [], "oldest_ts": mp3_dt})
+        entry = pending_by_code.setdefault(code, {"code": code, "folder_ids": [], "folder_names": [], "oldest_ts": mp3_dt, "overwrite": False})
         if fid not in entry["folder_ids"]:
             entry["folder_ids"].append(fid)
             entry["folder_names"].append(mf["name"])
@@ -1296,6 +1345,47 @@ def run_discover(
             entry["oldest_ts"] = mp3_dt
 
     pending_list = sorted(pending_by_code.values(), key=lambda x: x["oldest_ts"])
+    missing_count = len(pending_list)
+
+    # Priority 2: Append dirty SRT rerun queue (Rerun 02..06) if present
+    rerun_added = 0
+    rerun_remaining_total = 0
+    if RERUN_QUEUE_FILE.exists():
+        rq = json.loads(RERUN_QUEUE_FILE.read_text(encoding="utf-8"))
+        cutoff_raw = rq.get("created_utc") or "2026-12-26T06:01:00Z"
+        cutoff_dt = datetime.fromisoformat(cutoff_raw.replace("Z", "+00:00"))
+        seen_codes = {x["code"].upper() for x in pending_list}
+        for item in rq.get("items", []):
+            code = str(item.get("code") or "").strip().upper()
+            if not code or code in seen_codes:
+                continue
+            if only and code not in only:
+                continue
+            if (RERUN_DONE_DIR / f"{code}.ok").exists():
+                continue
+            rel = str(item.get("folder") or "").strip().lower()
+            fids = [fid for fid in folder_ids_by_relpath.get(rel, []) if fid in mp3_by_parent]
+            if not fids:
+                fids = [fid for fid in folder_ids_by_code.get(code, []) if fid in mp3_by_parent]
+            if not fids:
+                continue
+            # Skip if Drive already has an updated SRT >= cutoff (e.g. fixed by Colab)
+            need_fids = [fid for fid in fids if latest_srt_dt_by_parent.get(fid, datetime.min.replace(tzinfo=timezone.utc)) < cutoff_dt]
+            if not need_fids:
+                continue
+            rerun_remaining_total += 1
+            if not only and rerun_added >= MAX_RERUN_PER_RUN:
+                continue
+            seen_codes.add(code)
+            pending_list.append({
+                "code": code,
+                "folder_ids": need_fids,
+                "folder_names": [movie_folders[fid]["name"] for fid in need_fids],
+                "oldest_ts": cutoff_dt,
+                "overwrite": True,
+            })
+            rerun_added += 1
+
     count = len(pending_list)
     now_utc = datetime.now(timezone.utc)
     oldest_age_hours = ((now_utc - pending_list[0]["oldest_ts"]).total_seconds() / 3600.0) if count else 0.0
@@ -1305,7 +1395,10 @@ def run_discover(
         reason = "no_pending_mp3"
     elif force or only:
         should_run = True
-        reason = f"manual_trigger ({count} pending)"
+        reason = f"manual_trigger ({missing_count} new + {rerun_added}/{rerun_remaining_total} rerun)"
+    elif rerun_added > 0:
+        should_run = True
+        reason = f"rerun_clean_queue ({missing_count} new + {rerun_added}/{rerun_remaining_total} rerun)"
     elif count >= min_batch:
         should_run = True
         reason = f"batch_reached ({count} >= {min_batch})"
@@ -1322,7 +1415,8 @@ def run_discover(
 
     print(
         f"[DISCOVER] movie_folders={len(movie_folders)} | synced_existing={synced_existing} | "
-        f"pending={count} | oldest_age={oldest_age_hours:.1f}h | should_run={should_run} | reason={reason}",
+        f"new_missing={missing_count} | rerun_batch={rerun_added}/{rerun_remaining_total} | "
+        f"total_pending={count} | oldest_age={oldest_age_hours:.1f}h | should_run={should_run} | reason={reason}",
         flush=True,
     )
     if count:
@@ -1330,7 +1424,12 @@ def run_discover(
 
     if out_targets_file and should_run:
         serializable = [
-            {"code": x["code"], "folder_ids": x["folder_ids"], "oldest_mp3": x["oldest_ts"].isoformat()}
+            {
+                "code": x["code"],
+                "folder_ids": x["folder_ids"],
+                "oldest_mp3": x["oldest_ts"].isoformat(),
+                "overwrite": bool(x.get("overwrite", False)),
+            }
             for x in pending_list
         ]
         out_targets_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1345,11 +1444,16 @@ def run_discover(
     })
 
 
-def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
+def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str, overwrite: bool = False):
     if isinstance(folder_ids, str):
         folder_ids = [folder_ids]
     out_srt = OUT_DIR / f"{code}.ja.srt"
-    if out_srt.exists() and out_srt.stat().st_size > 200:
+    done_marker = RERUN_DONE_DIR / f"{code}.ok"
+    if overwrite:
+        if done_marker.exists():
+            print(f"[SKIP RERUN] {code} already cleaned ({done_marker.name})", flush=True)
+            return False
+    elif out_srt.exists() and out_srt.stat().st_size > 200:
         print(f"[SKIP] {code} already exists ({out_srt.stat().st_size} B)", flush=True)
         for fid in folder_ids:
             upload_srt_to_drive(fid, out_srt)
@@ -1453,19 +1557,27 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str):
         for i, (st, en, text) in enumerate(all_segs, 1):
             lines.append(f"{i}\n{fmt_ts(st)} --> {fmt_ts(en)}\n{text}\n")
         out_srt.write_text("\n".join(lines), encoding="utf-8")
+        if overwrite:
+            RERUN_DONE_DIR.mkdir(parents=True, exist_ok=True)
+            done_marker.write_text(datetime.now(timezone.utc).isoformat() + "\n", encoding="utf-8")
         new_srts_dir = os.environ.get("NEW_SRTS_DIR", "").strip()
         if new_srts_dir:
             nd = Path(new_srts_dir)
             nd.mkdir(parents=True, exist_ok=True)
             (nd / out_srt.name).write_text(out_srt.read_text(encoding="utf-8"), encoding="utf-8")
+            if overwrite:
+                rd = nd / "rerun_done"
+                rd.mkdir(parents=True, exist_ok=True)
+                (rd / f"{code}.ok").write_text(datetime.now(timezone.utc).isoformat() + "\n", encoding="utf-8")
         cues_per_min = len(all_segs) / max(duration / 60.0, 0.1)
         span_min = all_segs[-1][1] / 60.0 if all_segs else 0.0
+        tag = "OVERWRITE" if overwrite else "DONE"
         print(
-            f"[DONE] {code} [profile={prof_name}] -> {out_srt} ({len(all_segs)} cues | {cues_per_min:.1f} cues/m | span={span_min:.1f}m) in {time.time()-t0:.1f}s",
+            f"[{tag}] {code} [profile={prof_name}] -> {out_srt} ({len(all_segs)} cues | {cues_per_min:.1f} cues/m | span={span_min:.1f}m) in {time.time()-t0:.1f}s",
             flush=True,
         )
         for fid in folder_ids:
-            upload_srt_to_drive(fid, out_srt)
+            upload_srt_to_drive(fid, out_srt, overwrite=overwrite)
         return True
 
 
@@ -1494,13 +1606,18 @@ def main():
     only = {c.strip().upper() for c in re.split(r"[\s,]+", only_raw) if c.strip()} if only_raw else set()
     if args.targets_file and args.targets_file.exists():
         raw_targets = json.loads(args.targets_file.read_text(encoding="utf-8"))
-        filtered = [(x["code"], x["folder_ids"]) for x in raw_targets if not only or x["code"].upper() in only]
+        filtered = [
+            (x["code"], x["folder_ids"], bool(x.get("overwrite", False)))
+            for x in raw_targets
+            if not only or x["code"].upper() in only
+        ]
     else:
-        filtered = [(c, [fid]) for c, fid in DEFAULT_TARGETS if not only or c.upper() in only]
+        filtered = [(c, [fid], False) for c, fid in DEFAULT_TARGETS if not only or c.upper() in only]
 
     pending = [
-        (c, fids) for c, fids in filtered
-        if not ((OUT_DIR / f"{c}.ja.srt").exists() and (OUT_DIR / f"{c}.ja.srt").stat().st_size > 200)
+        (c, fids, ov) for c, fids, ov in filtered
+        if (ov and not (RERUN_DONE_DIR / f"{c}.ok").exists())
+        or (not ov and not ((OUT_DIR / f"{c}.ja.srt").exists() and (OUT_DIR / f"{c}.ja.srt").stat().st_size > 200))
     ]
 
     shard_index = int(os.environ.get("SHARD_INDEX", "0") or "0")
@@ -1523,12 +1640,12 @@ def main():
     done_count = 0
     run_started = time.time()
     max_run_sec = 320 * 60  # Exit cleanly before GitHub's 350m job timeout
-    for code, fids in targets:
+    for code, fids, ov in targets:
         if time.time() - run_started > max_run_sec:
             print(f"[TIME_GUARD] Reached {max_run_sec//60}m, stopping gracefully to commit progress.", flush=True)
             break
         try:
-            if transcribe_movie(pool, code, fids):
+            if transcribe_movie(pool, code, fids, overwrite=ov):
                 done_count += 1
         except RateLimitRestError as e:
             print(f"[RATE_LIMIT_REST] {code}: {e}; stopping shard cleanly to rest before retrying.", flush=True)
