@@ -859,20 +859,33 @@ def upload_srt_to_drive(folder_id: str, srt_path: Path, overwrite: bool = False)
             if not token:
                 print(f"  [DRIVE SKIP] Missing GDRIVE_OAUTH_JSON secret; skipped upload for {srt_path.name}", flush=True)
                 return
+            safe_name = srt_path.name.replace("\\", "\\\\").replace("'", "\\'")
+            q_str = (
+                f"'{folder_id}' in parents and trashed=false and name contains '.srt'"
+                if overwrite
+                else f"'{folder_id}' in parents and name='{safe_name}' and trashed=false"
+            )
             check = requests.get(
                 "https://www.googleapis.com/drive/v3/files",
                 headers={"Authorization": f"Bearer {token}"},
                 params={
-                    "q": f"'{folder_id}' in parents and name='{srt_path.name}' and trashed=false",
+                    "q": q_str,
                     "fields": "files(id,name,size)",
                     "supportsAllDrives": "true",
                     "includeItemsFromAllDrives": "true",
-                    "pageSize": "5",
+                    "pageSize": "20",
                 },
                 timeout=30,
             )
             check.raise_for_status()
-            all_same = check.json().get("files", [])
+            raw_files = check.json().get("files", [])
+            if overwrite:
+                exact = [x for x in raw_files if x.get("name") == srt_path.name]
+                ja_srts = [x for x in raw_files if x.get("name", "").lower().endswith(".ja.srt")]
+                any_srts = [x for x in raw_files if x.get("name", "").lower().endswith(".srt") and not x.get("name", "").lower().endswith(".lock")]
+                all_same = exact or ja_srts or any_srts
+            else:
+                all_same = raw_files
             existing = [x for x in all_same if int(x.get("size") or 0) > 200]
             content = srt_path.read_bytes()
 
@@ -1554,9 +1567,48 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str, ove
             )
             offset += CHUNK_SEC
 
-        if len(all_segs) < 5:
+        old_clean_cues = 0
+        if overwrite and folder_ids:
+            try:
+                chk_tok = get_drive_token()
+                chk_r = requests.get(
+                    "https://www.googleapis.com/drive/v3/files",
+                    headers={"Authorization": f"Bearer {chk_tok}"},
+                    params={
+                        "q": f"'{folder_ids[0]}' in parents and trashed=false and name contains '.srt'",
+                        "fields": "files(id,name,size)",
+                        "supportsAllDrives": "true",
+                        "includeItemsFromAllDrives": "true",
+                        "pageSize": "10",
+                    },
+                    timeout=20,
+                )
+                cand_srts = [
+                    x for x in chk_r.json().get("files", [])
+                    if x.get("name", "").lower().endswith(".srt")
+                    and not x.get("name", "").lower().endswith(".lock")
+                    and int(x.get("size") or 0) > 200
+                ]
+                if cand_srts:
+                    best_old = max(cand_srts, key=lambda x: int(x.get("size") or 0))
+                    dl_old = requests.get(
+                        f"https://www.googleapis.com/drive/v3/files/{best_old['id']}?alt=media",
+                        headers={"Authorization": f"Bearer {chk_tok}"},
+                        timeout=30,
+                    )
+                    if dl_old.status_code == 200:
+                        for blk in re.split(r"\r?\n\r?\n+", dl_old.content.decode("utf-8-sig", errors="ignore").strip()):
+                            ls = blk.splitlines()
+                            if len(ls) >= 3 and "-->" in ls[1]:
+                                if clean_text(" ".join(s.strip() for s in ls[2:]), dur=2.0):
+                                    old_clean_cues += 1
+            except Exception as ge:
+                print(f"  [GUARD WARN] {code}: could not inspect old SRT ({ge})", flush=True)
+
+        guard_min = max(15, int(old_clean_cues * 0.50)) if (overwrite and old_clean_cues >= 30) else 5
+        if len(all_segs) < guard_min:
             print(
-                f"[WARN] {code} [profile={prof_name}]: only {len(all_segs)} valid cues after filtering -> skipping write/upload",
+                f"[GUARD SKIP] {code} [profile={prof_name}]: got {len(all_segs)} cues < guard_min={guard_min} (old_clean={old_clean_cues}) -> keeping existing Drive SRT!",
                 flush=True,
             )
             return False
