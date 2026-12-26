@@ -1,4 +1,4 @@
-name: Rerun 02-06 Clean SRT (Groq)
+name: Rerun 01-06 Clean SRT (Groq)
 
 on:
   schedule:
@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       only_codes:
-        description: "Leave blank to run next Rerun 02-06 items (or comma-separated codes)"
+        description: "Leave blank to run next Rerun 01-06 items (or comma-separated codes)"
         required: false
         default: ""
       max_rerun:
-        description: "Max Rerun 02-06 movies queued per run"
+        description: "Max Rerun 01-06 movies queued per run"
         required: false
         default: "120"
 
@@ -44,7 +44,7 @@ jobs:
       - name: Install Python dependencies
         run: pip install -q requests google-auth
 
-      - name: Queue Rerun 02-06 dirty SRTs (skip new missing MP3s)
+      - name: Queue Rerun 01-06 dirty SRTs (skip new missing MP3s)
         id: scan
         env:
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
@@ -57,7 +57,7 @@ jobs:
         run: |
           python scripts/groq_drive_transcribe.py --discover --force --targets-file /tmp/pending_targets.json
 
-      - name: Upload discovered Rerun 02-06 targets
+      - name: Upload discovered Rerun 01-06 targets
         if: steps.scan.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -78,7 +78,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Rerun 02-06 targets
+      - name: Download Rerun 01-06 targets
         uses: actions/download-artifact@v4
         with:
           name: pending-targets
@@ -95,7 +95,7 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install -q requests google-auth
 
-      - name: Run Groq large-v3 clean rerun (Rerun 02-06, shard ${{ matrix.shard }})
+      - name: Run Groq large-v3 clean rerun (Rerun 01-06, shard ${{ matrix.shard }})
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
           GROQ_API_KEYS_EXTRA: ${{ secrets.GROQ_API_KEYS_EXTRA }}
@@ -141,7 +141,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- subtitles/ja-groq/ || true
           if ! git diff --cached --quiet; then
-            git commit -m "Rerun 02-06: overwrite cleaned Groq JA SRTs"
+            git commit -m "Rerun 01-06: overwrite cleaned Groq JA SRTs"
             git pull --rebase origin main
             git push origin main
           else
