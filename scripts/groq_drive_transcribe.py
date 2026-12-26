@@ -937,7 +937,10 @@ def upload_srt_to_drive(folder_id: str, srt_path: Path, overwrite: bool = False)
 
 
 def load_groq_keys() -> list[str]:
-    raw = os.environ.get("GROQ_API_KEYS", "")
+    raw = "\n".join(
+        os.environ.get(name, "")
+        for name in ("GROQ_API_KEYS", "GROQ_API_KEYS_EXTRA", "GROQ_API_KEYS_2", "GROQ_API_KEYS_3")
+    )
     return list(dict.fromkeys(re.findall(r"gsk_[A-Za-z0-9]+", raw)))
 
 
