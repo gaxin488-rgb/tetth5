@@ -1,0 +1,149 @@
+name: Rerun 02-06 Clean SRT (Groq)
+
+on:
+  schedule:
+    # Run every 2 hours on GitHub Actions (independent of VPS timer)
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      only_codes:
+        description: "Leave blank to run next Rerun 02-06 items (or comma-separated codes)"
+        required: false
+        default: ""
+      max_rerun:
+        description: "Max Rerun 02-06 movies queued per run"
+        required: false
+        default: "120"
+
+concurrency:
+  group: groq-drive-transcribe
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.scan.outputs.should_run }}
+      pending_count: ${{ steps.scan.outputs.pending_count }}
+      reason: ${{ steps.scan.outputs.reason }}
+      shard_matrix: ${{ steps.scan.outputs.shard_matrix }}
+      shard_total: ${{ steps.scan.outputs.shard_total }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install -q requests google-auth
+
+      - name: Queue Rerun 02-06 dirty SRTs (skip new missing MP3s)
+        id: scan
+        env:
+          DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          RERUN_ONLY: "true"
+          MAX_SHARDS: "2"
+          MAX_RERUN_PER_RUN: ${{ github.event.inputs.max_rerun || '120' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/groq_drive_transcribe.py --discover --force --targets-file /tmp/pending_targets.json
+
+      - name: Upload discovered Rerun 02-06 targets
+        if: steps.scan.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp/pending_targets.json
+
+  transcribe:
+    needs: discover
+    if: needs.discover.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Rerun 02-06 targets
+        uses: actions/download-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install -q requests google-auth
+
+      - name: Run Groq large-v3 clean rerun (Rerun 02-06, shard ${{ matrix.shard }})
+        env:
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEYS_EXTRA: ${{ secrets.GROQ_API_KEYS_EXTRA }}
+          GROQ_API_KEYS_2: ${{ secrets.GROQ_API_KEYS_2 }}
+          GROQ_API_KEYS_3: ${{ secrets.GROQ_API_KEYS_3 }}
+          DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          TARGETS_FILE: /tmp/pending_targets.json
+          NEW_SRTS_DIR: /tmp/new_srts
+          LOCAL_WHISPER_MODEL: none
+          MAX_GROQ_WAIT_SEC: "180"
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
+        run: python scripts/groq_drive_transcribe.py
+
+      - name: Upload cleaned SRTs and rerun_done markers
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: groq-ja-srt-shard-${{ matrix.shard }}
+          path: /tmp/new_srts
+          if-no-files-found: ignore
+
+  commit:
+    needs: [discover, transcribe]
+    if: always() && needs.discover.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: groq-ja-srt-shard-*
+          merge-multiple: true
+          path: subtitles/ja-groq
+
+      - name: Commit cleaned SRTs and rerun_done markers
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- subtitles/ja-groq/ || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Rerun 02-06: overwrite cleaned Groq JA SRTs"
+            git pull --rebase origin main
+            git push origin main
+          else
+            echo "No new cleaned SRT files to commit."
+          fi

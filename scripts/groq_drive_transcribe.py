@@ -1231,21 +1231,22 @@ def has_other_active_github_run() -> bool:
         return False
     hdr = {"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json"}
     for status in ("in_progress", "queued"):
-        try:
-            r = requests.get(
-                f"https://api.github.com/repos/{gh_repo}/actions/workflows/groq-transcribe-drive.yml/runs",
-                headers=hdr,
-                params={"status": status, "per_page": 20},
-                timeout=15,
-            )
-            if r.status_code != 200:
-                continue
-            for run in r.json().get("workflow_runs", []):
-                if str(run.get("id")) != gh_run_id:
-                    print(f"[DISCOVER] Another run is active ({status}: id={run.get('id')}); skipping.", flush=True)
-                    return True
-        except Exception as e:
-            print(f"[DISCOVER] Active run check warning: {e}", flush=True)
+        for wf_name in ("groq-transcribe-drive.yml", "rerun-clean-2-6.yml"):
+            try:
+                r = requests.get(
+                    f"https://api.github.com/repos/{gh_repo}/actions/workflows/{wf_name}/runs",
+                    headers=hdr,
+                    params={"status": status, "per_page": 20},
+                    timeout=15,
+                )
+                if r.status_code != 200:
+                    continue
+                for run in r.json().get("workflow_runs", []):
+                    if str(run.get("id")) != gh_run_id:
+                        print(f"[DISCOVER] Another run is active ({wf_name} {status}: id={run.get('id')}); skipping.", flush=True)
+                        return True
+            except Exception as e:
+                print(f"[DISCOVER] Active run check warning ({wf_name}): {e}", flush=True)
     return False
 
 
@@ -1315,9 +1316,10 @@ def run_discover(
 
     only = {c.strip().upper() for c in re.split(r"[\s,]+", only_codes_raw) if c.strip()} if only_codes_raw else set()
 
+    rerun_only = os.environ.get("RERUN_ONLY", "").strip().lower() in ("1", "true", "yes")
     pending_by_code: dict[str, dict] = {}
     synced_existing = 0
-    for fid, mf in movie_folders.items():
+    for fid, mf in ([] if rerun_only else movie_folders.items()):
         if fid not in mp3_by_parent or fid in srt_parents:
             continue
         best_mp3 = max(mp3_by_parent[fid], key=lambda x: int(x.get("size") or 0))
