@@ -2,8 +2,8 @@ name: Rerun 02-06 Clean SRT (Groq)
 
 on:
   schedule:
-    # Run every 2 hours on GitHub Actions (independent of VPS timer)
-    - cron: "15 */2 * * *"
+    # Backup scan every 6 hours (VPS tetth5-dispatch.timer handles hourly checks + 3h 429 rest)
+    - cron: "30 */6 * * *"
   workflow_dispatch:
     inputs:
       only_codes:
