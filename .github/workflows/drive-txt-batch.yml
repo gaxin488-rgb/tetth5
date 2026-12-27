@@ -1,0 +1,33 @@
+name: Drive subtitle TXT copies (isolated job)
+
+on:
+  push:
+    branches: [drive-txt-batch-20261228]
+  workflow_dispatch:
+
+concurrency:
+  group: drive-txt-copy-isolated
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependency and validate syntax
+        run: |
+          python -m pip install -q requests
+          python -m py_compile scripts/drive_txt_copies.py
+      - name: Create exact UTF-8 text copies in existing Drive folders
+        env:
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+        run: python scripts/drive_txt_copies.py
