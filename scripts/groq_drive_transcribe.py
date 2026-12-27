@@ -1597,20 +1597,38 @@ def transcribe_movie(pool: GroqPool, code: str, folder_ids: list[str] | str, ove
                         timeout=30,
                     )
                     if dl_old.status_code == 200:
+                        ts_re = re.compile(r"(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})")
+                        prev_old = ""
                         for blk in re.split(r"\r?\n\r?\n+", dl_old.content.decode("utf-8-sig", errors="ignore").strip()):
                             ls = blk.splitlines()
                             if len(ls) >= 3 and "-->" in ls[1]:
-                                if clean_text(" ".join(s.strip() for s in ls[2:]), dur=2.0):
+                                m_ts = ts_re.search(ls[1])
+                                b_dur = (
+                                    (int(m_ts.group(5))*3600 + int(m_ts.group(6))*60 + int(m_ts.group(7)) + int(m_ts.group(8))/1000.0)
+                                    - (int(m_ts.group(1))*3600 + int(m_ts.group(2))*60 + int(m_ts.group(3)) + int(m_ts.group(4))/1000.0)
+                                ) if m_ts else 2.0
+                                c_txt = clean_text(" ".join(s.strip() for s in ls[2:]), dur=b_dur)
+                                if c_txt and c_txt != prev_old:
                                     old_clean_cues += 1
+                                    prev_old = c_txt
             except Exception as ge:
                 print(f"  [GUARD WARN] {code}: could not inspect old SRT ({ge})", flush=True)
 
-        guard_min = max(15, int(old_clean_cues * 0.50)) if (overwrite and old_clean_cues >= 30) else 5
+        # Only block genuine catastrophic drops (<40 cues AND <25% of old_clean); old files with Wikipedia hallucinations inflate old_clean
+        guard_min = min(40, max(12, int(old_clean_cues * 0.25))) if (overwrite and old_clean_cues >= 30) else 5
         if len(all_segs) < guard_min:
             print(
-                f"[GUARD SKIP] {code} [profile={prof_name}]: got {len(all_segs)} cues < guard_min={guard_min} (old_clean={old_clean_cues}) -> keeping existing Drive SRT!",
+                f"[GUARD SKIP] {code} [profile={prof_name}]: got {len(all_segs)} cues < guard_min={guard_min} (old_clean={old_clean_cues}) -> keeping existing Drive SRT & marking skipped!",
                 flush=True,
             )
+            if overwrite:
+                RERUN_DONE_DIR.mkdir(parents=True, exist_ok=True)
+                done_marker.write_text("GUARD_SKIP\n", encoding="utf-8")
+                nd_raw = os.environ.get("NEW_SRTS_DIR", "").strip()
+                if nd_raw:
+                    rd = Path(nd_raw) / "rerun_done"
+                    rd.mkdir(parents=True, exist_ok=True)
+                    (rd / f"{code}.ok").write_text("GUARD_SKIP\n", encoding="utf-8")
             return False
 
         OUT_DIR.mkdir(parents=True, exist_ok=True)
