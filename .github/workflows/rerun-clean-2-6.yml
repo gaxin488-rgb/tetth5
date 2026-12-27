@@ -1,9 +1,7 @@
 name: Rerun 01-06 Clean SRT (Groq)
 
 on:
-  schedule:
-    # Backup scan every 6 hours (VPS tetth5-dispatch.timer handles hourly checks + 3h 429 rest)
-    - cron: "30 */6 * * *"
+  # Controlled exclusively by VPS tetth5-dispatch.timer (hourly check + 1h 429 rest)
   workflow_dispatch:
     inputs:
       only_codes:
