@@ -1,0 +1,158 @@
+name: Transcribe Drive #2 HLS MP3 to JA SRT (Groq)
+
+on:
+  schedule:
+    # Backup scan every 6 hours (VPS tetth5-dispatch.timer handles hourly checks + 1h 429 rest)
+    - cron: "30 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      only_codes:
+        description: "Leave blank to auto-scan Drive #2 hls/ (or comma-separated codes)"
+        required: false
+        default: ""
+      force:
+        description: "Run immediately even if pending count < 5 and oldest < 6h"
+        type: boolean
+        required: false
+        default: true
+      fallback_model:
+        description: "Optional local fallback ('none' = Groq large-v3 only)"
+        required: false
+        default: "none"
+
+concurrency:
+  group: groq-drive-transcribe
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.scan.outputs.should_run }}
+      pending_count: ${{ steps.scan.outputs.pending_count }}
+      reason: ${{ steps.scan.outputs.reason }}
+      shard_matrix: ${{ steps.scan.outputs.shard_matrix }}
+      shard_total: ${{ steps.scan.outputs.shard_total }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: pip install -q requests google-auth
+
+      - name: Scan Google Drive #2 (hls/) for pending MP3s
+        id: scan
+        env:
+          DRIVE_ROOT_ID: "1xNA_YTARNRGk8_DqzYFeibHcaQ1jQ0PG"
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_HLS_OAUTH_JSON }}
+          SKIP_RERUN_QUEUE: "true"
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          MAX_SHARDS: "2"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 5 --max-wait-hours 6 --targets-file /tmp/pending_targets.json
+
+      - name: Upload discovered batch targets
+        if: steps.scan.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp/pending_targets.json
+
+  transcribe:
+    needs: discover
+    if: needs.discover.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download batch targets
+        uses: actions/download-artifact@v4
+        with:
+          name: pending-targets
+          path: /tmp
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install -q requests google-auth
+
+      - name: Run Groq large-v3 Whisper transcription for Drive #2 hls/ (shard ${{ matrix.shard }})
+        env:
+          DRIVE_ROOT_ID: "1xNA_YTARNRGk8_DqzYFeibHcaQ1jQ0PG"
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEYS_EXTRA: ${{ secrets.GROQ_API_KEYS_EXTRA }}
+          GROQ_API_KEYS_2: ${{ secrets.GROQ_API_KEYS_2 }}
+          GROQ_API_KEYS_3: ${{ secrets.GROQ_API_KEYS_3 }}
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_HLS_OAUTH_JSON }}
+          SKIP_RERUN_QUEUE: "true"
+          ONLY_CODES: ${{ github.event.inputs.only_codes }}
+          TARGETS_FILE: /tmp/pending_targets.json
+          NEW_SRTS_DIR: /tmp/new_srts
+          LOCAL_WHISPER_MODEL: ${{ github.event.inputs.fallback_model || 'none' }}
+          MAX_GROQ_WAIT_SEC: "180"
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
+        run: python scripts/groq_drive_transcribe.py
+
+      - name: Upload generated SRTs as artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: groq-ja-srt-shard-${{ matrix.shard }}
+          path: /tmp/new_srts
+          if-no-files-found: ignore
+
+  commit:
+    needs: [discover, transcribe]
+    if: always() && needs.discover.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: groq-ja-srt-shard-*
+          merge-multiple: true
+          path: subtitles/ja-groq
+
+      - name: Commit generated SRT files to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- subtitles/ja-groq/ || true
+          if ! git diff --cached --quiet; then
+            git commit -m "Drive #2 (hls): Add Groq Whisper Japanese SRTs"
+            git pull --rebase origin main
+            git push origin main
+          else
+            echo "No new SRT files to commit."
+          fi
