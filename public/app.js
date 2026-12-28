@@ -433,9 +433,41 @@
       : [];
     let activeActor = '';
     let currentPage = 1;
-    const actorMenu = actors.length
-      ? `<nav class="cinema-actor-menu" aria-label="Menu diễn viên"><button type="button" data-actor="" aria-pressed="true">Tất cả <span>${scope.length}</span></button>${actors.map(([id,name])=>`<button type="button" data-actor="${esc(id)}" aria-pressed="false">${esc(name)} <span>${actorCounts.get(id) || 0}</span></button>`).join('')}</nav>`
-      : '';
+    let idolQuery = '', idolSort = 'popular', idolExpanded = false;
+    const idolAvatar = (id, name) => {
+      const index = window.CINEZERO_IDOL_AVATARS;
+      const tile = index && Object.hasOwn(index, id) ? index[id] : null;
+      if (Array.isArray(tile) && tile.length === 3 && tile.every(Number.isInteger)
+          && tile[0] >= 0 && tile[0] < 4 && tile[1] >= 0 && tile[1] < 12 && tile[2] >= 0 && tile[2] < 10) {
+        const [sheet, col, row] = tile;
+        return `<span class="idol-avatar has-face" aria-hidden="true" style="--idol-image:url('./assets/idol/faces-${sheet}.webp');--idol-x:${col};--idol-y:${row}"></span>`;
+      }
+      const initials = name.split(/\s+/).filter(Boolean).slice(0,2).map(word => Array.from(word)[0]).join('').toUpperCase();
+      return `<span class="idol-avatar" aria-hidden="true">${esc(initials)}</span>`;
+    };
+    const idolEntries = () => {
+      const terms = searchKey(idolQuery).split(/\s+/).filter(Boolean);
+      const matched = actors.filter(([,name]) => terms.every(t => searchKey(name).includes(t)));
+      if (idolSort === 'name') matched.sort((a,b) => a[1].localeCompare(b[1],'vi') || a[0].localeCompare(b[0]));
+      if (idolExpanded || terms.length) return {matched, visible:matched};
+      const visible = matched.slice(0,8);
+      if (activeActor && !visible.some(([id]) => id === activeActor)) {
+        const selected = matched.find(([id]) => id === activeActor);
+        if (selected) visible.splice(7,1,selected);
+      }
+      return {matched, visible};
+    };
+    const idolCards = entries => entries.map(([id,name]) => `<button type="button" class="idol-card" data-actor="${esc(id)}" aria-pressed="${id === activeActor}" title="${esc(name)}">${idolAvatar(id,name)}<span class="idol-copy"><strong>${esc(name)}</strong><small>${actorCounts.get(id) || 0} phim</small></span></button>`).join('');
+    const actorMenu = actors.length ? `<section class="idol-explorer" id="idolExplorer" aria-labelledby="idolHeading">
+      <div class="idol-toolbar">
+        <div class="idol-heading"><h2 id="idolHeading">Diễn viên</h2><span class="idol-total">${actors.length} tên</span></div>
+        <button type="button" class="idol-all" data-actor="" aria-pressed="true">Tất cả <span>${scope.length} phim</span></button>
+        <label class="idol-search" aria-label="Tìm diễn viên">${czIcon('search')}<input id="idolSearch" type="search" placeholder="Tìm tên diễn viên" autocomplete="off"></label>
+        <label class="idol-sort" aria-label="Sắp xếp diễn viên"><select id="idolSort"><option value="popular">Nhiều phim nhất</option><option value="name">Tên A–Z</option></select></label>
+      </div>
+      <div class="idol-list" id="idolList">${idolCards(idolEntries().visible)}</div>
+      <div class="idol-footer"><p id="idolStatus" role="status">${Math.min(8,actors.length)} / ${actors.length} diễn viên</p><button class="idol-expand" id="idolExpand" type="button" aria-expanded="false" aria-controls="idolList"${actors.length<=8?' hidden':''}>Xem tất cả <span aria-hidden="true">⌄</span></button><a class="idol-credits" href="./assets/idol/credits.html" target="_blank" rel="noopener noreferrer">Nguồn ảnh</a></div>
+    </section>` : '';
     const genreOptions = [...new Set(scope.flatMap(m => m.genres))].filter(Boolean).sort((a,b) => a.localeCompare(b,'vi'));
     const genreMenu = genreMode ? `<section class="cinema-genre-section" aria-labelledby="genreHeading"><h2 id="genreHeading">Chọn thể loại</h2><nav class="cinema-actor-menu cinema-genre-menu" aria-label="Các thể loại"><button type="button" data-genre="" aria-pressed="true">Tất cả</button>${genreOptions.map(g=>`<button type="button" data-genre="${esc(g)}" aria-pressed="false">${esc(g)}</button>`).join('')}</nav></section>` : '';
     const showFilters = type !== 'movie' && !genreMode;
@@ -445,7 +477,28 @@
     app.innerHTML = `<div class="cinema-container cinema-catalog"><h1 class="cinema-catalog-label">${genreMode ? 'Thể loại' : filters[type]}</h1>${genreMenu}${filterBar}<div class="cinema-results-head${actorMenu ? ' has-actor-menu' : ''}${type === 'movie' ? ' movie-actor-head' : ''}">${actorMenu}${type === 'movie' ? '' : '<p id="catalogCount" role="status"></p>'}${type === 'movie' ? '' : '<button class="cinema-reset" id="catalogReset" type="button" hidden>Đặt lại</button>'}</div><div id="catalogResults"></div></div>`;
     const find=showFilters ? app.querySelector('#catalogFind') : null, genre=showFilters ? app.querySelector('#catalogGenre') : null, sort=showFilters ? app.querySelector('#catalogSort') : null;
     const results=app.querySelector('#catalogResults'), count=app.querySelector('#catalogCount'), reset=app.querySelector('#catalogReset');
-    const actorButtons = [...app.querySelectorAll('[data-actor]')];
+    const idolPanel=app.querySelector('#idolExplorer'), idolList=app.querySelector('#idolList'), idolSearch=app.querySelector('#idolSearch'), idolSortControl=app.querySelector('#idolSort'), idolExpand=app.querySelector('#idolExpand'), idolStatus=app.querySelector('#idolStatus');
+    const updateIdolStatus = () => {
+      if (!idolStatus) return;
+      const { matched, visible } = idolEntries();
+      const base = idolQuery.trim()
+        ? `${matched.length} kết quả · ${actors.length} diễn viên`
+        : `${visible.length} / ${actors.length} diễn viên`;
+      idolStatus.textContent = activeActor ? `${base} · Đang chọn: ${actorNames.get(activeActor)}` : base;
+    };
+    const updateIdolGrid = () => {
+      if (!idolList) return;
+      const { matched, visible } = idolEntries();
+      idolList.innerHTML = visible.length ? idolCards(visible) : '<p class="idol-empty">Không tìm thấy diễn viên.</p>';
+      idolList.classList.toggle('is-expanded', idolExpanded || Boolean(idolQuery.trim()));
+      idolList.scrollTop = 0;
+      updateIdolStatus();
+      if (idolExpand) {
+        idolExpand.hidden = actors.length<=8 || Boolean(idolQuery.trim());
+        idolExpand.setAttribute('aria-expanded', String(idolExpanded));
+        idolExpand.innerHTML = idolExpanded ? 'Thu gọn <span aria-hidden="true">⌃</span>' : 'Xem tất cả <span aria-hidden="true">⌄</span>';
+      }
+    };
     const genreButtons = [...app.querySelectorAll('[data-genre]')];
     let activeGenre = genreMode && genreOptions.includes(initialGenre) ? initialGenre : '';
     const renderActorGroups = list => {
@@ -474,7 +527,8 @@
       </section>`).join('')}</div>`;
     };
     const repaint=()=>{
-      actorButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
+      app.querySelectorAll('[data-actor]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.actor === activeActor)));
+      updateIdolStatus();
       const query = find?.value || '', selectedGenre = genreMode ? activeGenre : (genre?.value || ''), sortBy = sort?.value || 'library';
       genreButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.genre === selectedGenre)));
       let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!selectedGenre || m.genres.includes(selectedGenre)) && (lookup(m,query) || (actorEntriesByMovie.get(m) || []).some(([, name]) => searchKey(name).includes(searchKey(query)))));
@@ -492,7 +546,18 @@
     const resetPage = () => { currentPage = 1; repaint(); };
     genreButtons.forEach(b => b.addEventListener('click',()=>{activeGenre = b.dataset.genre || '';resetPage();}));
     find?.addEventListener('input', resetPage); genre?.addEventListener('change',resetPage); sort?.addEventListener('change',resetPage);
-    actorButtons.forEach(b => b.addEventListener('click',()=>{activeActor = b.dataset.actor === '' ? '' : (activeActor === b.dataset.actor ? '' : b.dataset.actor);resetPage()}));
+    idolPanel?.addEventListener('click', event => {
+      const button=event.target.closest('[data-actor]');
+      if (!button || !idolPanel.contains(button)) return;
+      const id=button.dataset.actor || '';
+      activeActor = id && activeActor !== id ? id : '';
+      // Search, sort and expansion stay intact during film filtering.
+      resetPage();
+    });
+    idolSearch?.addEventListener('input',()=>{idolQuery=idolSearch.value;updateIdolGrid()});
+    idolSortControl?.addEventListener('change',()=>{idolSort=idolSortControl.value==='name'?'name':'popular';updateIdolGrid()});
+    idolExpand?.addEventListener('click',()=>{idolExpanded=!idolExpanded;updateIdolGrid()});
+
     reset?.addEventListener('click',()=>{activeActor='';activeGenre='';if(find)find.value='';if(genre)genre.value='';if(sort)sort.value='library';resetPage();find?.focus()});
     results.addEventListener('click', e => {
       const button = e.target.closest('[data-page]');

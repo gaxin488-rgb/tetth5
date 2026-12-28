@@ -9,9 +9,11 @@ const makeNode = (value = '') => ({
   querySelectorAll() { return []; },
   focus() {}, scrollIntoView() {}, setAttribute(name, value) { this[name] = value; }
 });
-const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset','detailFavorite'].map(name => ['#'+name,makeNode()]));
+const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset','detailFavorite','idolExplorer','idolList','idolSearch','idolSort','idolExpand','idolStatus'].map(name => ['#'+name,makeNode()]));
 nodes['#catalogSort'].value = 'library';
 nodes['#app'].querySelector = selector => nodes['#app'].innerHTML.includes('id="'+selector.slice(1)+'"') ? nodes[selector] || null : null;
+nodes['#idolList'].classList={toggle(name,value){this[name]=value;}};
+nodes['#idolExplorer'].contains=()=>true;
 const genreButtons = ['', 'A', 'B'].map(genre => Object.assign(makeNode(), {dataset:{genre}}));
 nodes['#app'].querySelectorAll = selector => selector === '[data-genre]' && nodes['#app'].innerHTML.includes('cinema-genre-menu') ? genreButtons : [];
 const sample = Array.from({length:53}, (_, i) => ({
@@ -97,7 +99,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=20-soft-trail/);
+assert.match(shell,/premium\.css\?v=21-idol-explorer/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -326,14 +328,41 @@ assert.match(results.innerHTML,/data-page="2"/);
 results.listeners.click({target:{closest:()=>({dataset:{page:'2'}})}});
 assert.equal(count(results.innerHTML),24);
 assert.match(results.innerHTML,/href="#movie\/item-25"/);
+// A directory with more than eight actors opens compactly and filters the film results.
+const idolNames=['Hashimoto Arina (Arata Arina)','Minami Aizawa','Yua Mikami','Karen Kaede','Saeko Matsushita','Aoi (Yuko Ono)','Remu Suzumori','Saika Kawakita','Aki Sasaki','Tsumugi Akari'];
+window.__testSetMovies(idolNames.flatMap((name,i)=>sample.slice(0,10-i).map((m,j)=>({...m,slug:`idol-${i}-${j}`,type:'movie',actors:[name],tags:[]}))));
+window.CINEZERO_IDOL_AVATARS={'hashimoto arina (arata arina)':[0,1,2]};
+go('#browse/movie');
+assert.equal((app.innerHTML.match(/class="idol-card"/g)||[]).length,8);
+assert.match(app.innerHTML,/idol-avatar has-face/);
+assert.match(app.innerHTML,/data-actor=""/);
+const idolList=nodes['#idolList'], idolExpand=nodes['#idolExpand'], idolSearch=nodes['#idolSearch'], idolSort=nodes['#idolSort'];
+idolExpand.listeners.click();
+assert.equal((idolList.innerHTML.match(/class="idol-card"/g)||[]).length,10);
+assert.equal(idolExpand['aria-expanded'],'true');
+idolSort.value='name';idolSort.listeners.change();
+assert.match(idolList.innerHTML,/data-actor="aki sasaki"[^]*data-actor="aoi \(yuko ono\)"/);
+idolSearch.value='akari tsumugi';idolSearch.listeners.input();
+assert.equal((idolList.innerHTML.match(/class="idol-card"/g)||[]).length,1);
+assert.match(idolList.innerHTML,/Tsumugi Akari/);
+assert.equal(idolExpand.hidden,true);
+nodes['#idolExplorer'].listeners.click({target:{closest:()=>({dataset:{actor:'tsumugi akari'}})}});
+assert.equal(count(results.innerHTML),1);
+assert.match(nodes['#idolStatus'].textContent,/Đang chọn: Tsumugi Akari/);
+nodes['#idolExplorer'].listeners.click({target:{closest:()=>({dataset:{actor:''}})}});
+assert.equal(count(results.innerHTML),24);
+idolSearch.value='none-here';idolSearch.listeners.input();assert.match(idolList.innerHTML,/Không tìm thấy diễn viên/);
+idolSearch.value='';idolSearch.listeners.input();idolExpand.listeners.click();
+assert.equal((idolList.innerHTML.match(/class="idol-card"/g)||[]).length,8);
+window.__testSetMovies(sample.map(m=>({...m,type:'movie',tags:['Haruka Riri']})));
 go('#genres');
-assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
+assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"|idol-explorer/);
 assert.match(app.innerHTML,/cinema-genre-menu/);
 
 assert.match(app.innerHTML,/id="catalogCount"/);
 const premiumCSS = await readFile(new URL('../public/premium.css', import.meta.url), 'utf8');
 assert.match(premiumCSS,/\.cinema-results-head\.movie-actor-head\{display:block;width:100%/);
-assert.match(premiumCSS,/\.movie-actor-head \.cinema-actor-menu\{width:100%/);
+assert.match(premiumCSS,/\.idol-list\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 
  // Incoming attribution cleanup preserves the current route and functional query parameters.
 const trackedHome = new URL('https://example.com/?utm_source=chatgpt.com#home');
@@ -432,7 +461,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema45-hls/);
+assert.match(shell,/app\.js\?v=cinema46-idol-explorer/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
@@ -453,10 +482,10 @@ assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\
 assert.match(premiumCSS,/transition-behavior:allow-discrete/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
 
-assert.match(shell,/popcat-cursor\.js\?v=12/);
+assert.match(shell,/popcat-cursor\.js\?v=13/);
 assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
 await import('./test-popcat-cursor.mjs');
 
-assert.match(premiumCSS,/#cz-cursor-trail\{[^}]*pointer-events:none/);
-assert.match(premiumCSS,/#cz-cursor-trail\[hidden\]\{display:none!important\}/);
+assert.doesNotMatch(premiumCSS,/#cz-cursor-trail/);
+assert.match(shell,/data\/idol-avatars\.js\?v=1/);
 assert.doesNotMatch(premiumCSS,/\.cz-cursor-meteor::(?:before|after)/);

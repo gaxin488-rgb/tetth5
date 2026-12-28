@@ -393,14 +393,49 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   clip-path:polygon(0 0,100% 0,100% 48%,80% 57%,62% 60%,45% 61%,29% 58%,14% 48%,0 43%);
 }
 
-/* One transparent, click-through layer for the tapered cursor ribbon. */
-#cz-cursor-trail{
-  position:fixed;
-  inset:0;
-  width:100vw;
-  height:100vh;
-  z-index:2147483646;
-  pointer-events:none;
-  user-select:none;
+
+/* Idol Explorer: compact popular names, searchable expanded directory. */
+.idol-explorer{border:1px solid #ffffff12;border-radius:14px;background:linear-gradient(145deg,#ffffff05,#ffffff02);padding:14px 16px 10px;margin:5px 0 15px;min-width:0}
+.idol-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:13px}
+.idol-heading{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+.idol-heading h2{font-size:1.02rem;margin:0;font-weight:800;letter-spacing:-.02em}
+.idol-total{font-size:.74rem;font-weight:500;color:var(--muted);white-space:nowrap}
+.idol-all,.idol-search,.idol-sort select{height:36px;border:1px solid #ffffff16;border-radius:9px;background:#15171d;color:var(--text);font:inherit;font-size:.78rem}
+.idol-all{display:inline-flex;gap:8px;align-items:center;padding:0 10px;font-weight:700;cursor:pointer;white-space:nowrap}
+.idol-all span{opacity:.7;font-size:.71rem}
+.idol-all[aria-pressed=true]{color:var(--accent);border-color:#eac16a8c;background:#edc58012}
+.idol-search{display:flex;align-items:center;gap:8px;padding:0 10px;min-width:150px;flex:0 1 210px}
+.idol-search svg{width:16px;height:16px;color:var(--muted);flex:none}
+.idol-search input{min-width:0;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;outline:none}
+.idol-search:focus-within{border-color:var(--accent)}
+.idol-sort select{padding:0 26px 0 10px;cursor:pointer;max-width:100%}
+.idol-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.idol-list.is-expanded{max-height:430px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px}
+.idol-card{min-width:0;min-height:68px;display:flex;align-items:center;gap:10px;text-align:left;padding:9px 10px;border:1px solid #ffffff13;border-radius:10px;background:#16181d;color:var(--text);font:inherit;cursor:pointer;transition:background .16s,border-color .16s}
+.idol-card:hover{background:#202229;border-color:#ffffff35}
+.idol-card[aria-pressed=true]{background:#eac16a12;border-color:var(--accent)}
+.idol-avatar{width:48px;height:48px;display:grid;place-content:center;flex:none;border-radius:50%;background:#30333d;color:#e8c680;font-size:1rem;font-weight:800;box-shadow:0 0 0 1px #ffffff1b;overflow:hidden}
+.idol-avatar.has-face{background-image:var(--idol-image);background-size:1200% 1000%;background-position:calc(var(--idol-x) * 100% / 11) calc(var(--idol-y) * 100% / 9);background-repeat:no-repeat}
+.idol-card[aria-pressed=true] .idol-avatar{box-shadow:0 0 0 2px var(--accent)}
+.idol-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.idol-copy strong{font-size:.81rem;line-height:1.2;font-weight:750;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.idol-copy small{font-size:.72rem;line-height:1.15;color:var(--muted)}
+.idol-footer{display:flex;align-items:center;gap:12px;margin-top:9px;flex-wrap:wrap}
+.idol-footer p{font-size:.72rem;color:var(--muted);margin:0;margin-right:auto}
+.idol-expand{color:var(--accent);background:none;border:0;padding:5px 2px;font:inherit;font-size:.78rem;font-weight:750;cursor:pointer;white-space:nowrap}
+.idol-expand span{font-size:1.03em;margin-left:3px}
+.idol-credits{font-size:.67rem;color:var(--muted);text-decoration:none}
+.idol-credits:hover{text-decoration:underline}
+.idol-empty{grid-column:1/-1;color:var(--muted);font-size:.85rem;margin:12px 0}
+.idol-card:focus-visible,.idol-all:focus-visible,.idol-expand:focus-visible,.idol-sort select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:760px){
+  .idol-explorer{padding:12px 10px 9px}
+  .idol-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .idol-heading{flex:1 1 auto}
+  .idol-search{flex:1 1 150px}
+  .idol-sort{flex:0 0 auto}
+  .idol-card{padding:8px;gap:8px;min-height:60px}
+  .idol-avatar{width:42px;height:42px}
+  .idol-list.is-expanded{max-height:360px}
 }
-#cz-cursor-trail[hidden]{display:none!important}
+@media(max-width:360px){.idol-avatar{width:36px;height:36px}.idol-card{gap:6px}.idol-copy strong{font-size:.75rem}.idol-sort select{font-size:.72rem;max-width:130px}}

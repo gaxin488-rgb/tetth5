@@ -67,103 +67,15 @@ assert.equal(still.visual.dataset.closed,'false');
 for(const opts of [{fine:false},{forced:true}]){
   const native=run(opts);native.docEvents.pointerdown(native.event);assert.equal(native.visual.hidden,true);
 }
-// The trail begins at the previous visual center and ends at the new one.
-const trail=run();
-trail.docEvents.pointermove(trail.event);
-assert.equal(trail.frames.size,0);
-trail.advance(20); trail.docEvents.pointermove({...trail.event,clientX:55});
-trail.advance(16);
-assert.equal(trail.particles.size,1);
-assert.equal(trail.canvas().hidden,false);
-assert.equal(trail.fills(),2); // violet wake and cyan core share one path
-const [outerPath,corePath]=trail.filledPaths();
-const halfWidth = shape => Math.max(...shape.filter(cmd=>cmd[0]!=='Q').map(cmd=>Math.abs(cmd[2]-66)));
-assert.ok(halfWidth(outerPath)>2); // small movements stay slender
-assert.ok(halfWidth(outerPath)>2.5*halfWidth(corePath));
-// On a horizontal pass, the left side narrows continuously toward the tip.
-const leadingSide=outerPath.slice(0,outerPath.findIndex(cmd=>cmd[0]==='Q'));
-assert.ok(leadingSide.every((p,i)=>i===0 || p[2]<=leadingSide[i-1][2]));
-const long=run();long.docEvents.pointermove(long.event);long.advance(20);
-long.docEvents.pointermove({...long.event,clientX:185});long.advance(16);
-assert.ok(halfWidth(long.filledPaths()[0])>=13);
-const outerTip=outerPath.find(cmd=>cmd[0]==='Q');
-assert.ok(Math.abs(outerTip[4]-66)<1); // still narrow at the Popcat end
-
-assert.ok(trail.colors().some(([,color])=>color==='rgba(113,99,255,.46)'));
-assert.ok(trail.colors().some(([,color])=>color==='#e5fbff'));
-assert.deepEqual(trail.gradient(),[51,66,71,66]);
-trail.docEvents.pointermove({...trail.event,clientX:55,clientY:80});
-trail.advance(16);
-assert.deepEqual(trail.gradient(),[51,66,71,96]);
-assert.ok(trail.path().length>10); // curved corner sampled as a smooth ribbon
-assert.ok(trail.path().every(cmd=>cmd.slice(1).every(Number.isFinite)));
-assert.equal(trail.frames.size,1);
-trail.advance(750);
-assert.equal(trail.canvas().hidden,true);
-assert.equal(trail.frames.size,0);
-trail.docEvents.pointermove(trail.event);
-trail.advance(20);trail.docEvents.pointermove({...trail.event,clientX:70});
-trail.advance(16);
-assert.equal(trail.canvas().hidden,false);
-trail.docEvents.pointermove({...trail.event,target:new trail.Element(true)});
-assert.equal(trail.canvas().hidden,true);
-assert.equal(trail.frames.size,0);
-trail.docEvents.pointermove(trail.event);
-trail.advance(20);trail.docEvents.pointermove({...trail.event,clientX:70});
-trail.advance(16);
-trail.winEvents.hashchange();
-assert.equal(trail.canvas().hidden,true);
-assert.equal(trail.frames.size,0);
-still.docEvents.pointermove(still.event);still.advance(20);still.docEvents.pointermove({...still.event,clientX:80});
-still.advance(16);
-assert.equal(still.canvas().hidden,false);
-still.advance(260);
-assert.equal(still.canvas().hidden,true);
-assert.equal(still.frames.size,0);
-// Wheel effects are passive; they do not change scrolling or pointer position.
-const wheel=run();
-wheel.docEvents.pointermove(wheel.event);
-assert.equal(wheel.eventOpts.wheel.passive,true);
-const scrollEvent={target:wheel.event.target,deltaMode:0,deltaY:100,ctrlKey:false,preventDefault(){throw new Error('wheel must not be cancelled');}};
-wheel.docEvents.wheel(scrollEvent);
-wheel.advance(16);
-assert.equal(wheel.canvas().hidden,false);
-assert.equal(wheel.gradient(),undefined); // wheel draws stars, not the comet ribbon
-assert.equal(wheel.filledPaths().length,3);
-const starCenterY=shape=>shape.reduce((sum,cmd)=>sum+cmd[2],0)/shape.length;
-for (const shape of wheel.filledPaths()) {
-  assert.equal(shape.length,10); // five points, five inner corners
-  assert.ok(starCenterY(shape)<66);
+// A moving pointer follows the mouse without creating a trail or scroll listener.
+const clean=run();
+for(const clientX of [35,55,185,250]) {
+  clean.docEvents.pointermove({...clean.event,clientX});
+  clean.advance(20);
+  assert.equal(clean.visual.style.left,clientX+'px');
 }
-assert.ok(Math.max(...wheel.filledPaths()[0].map(p=>p[2]))-Math.min(...wheel.filledPaths()[0].map(p=>p[2]))>20);
-assert.equal(wheel.lastAnimation()[1].translate,'0 5px');
-assert.equal(wheel.visual.style.top,'50px');
-assert.equal(wheel.frames.size,1);
-wheel.docEvents.wheel(scrollEvent);
-assert.equal(wheel.animations(),1); // rapid wheel pulses throttled
-wheel.docEvents.wheel({...scrollEvent,deltaY:-100});
-wheel.advance(16);
-assert.equal(wheel.filledPaths().length,6);
-for(const shape of wheel.filledPaths().slice(-3)) assert.ok(starCenterY(shape)>66); // upward -> stars below center
-assert.equal(wheel.lastAnimation()[1].translate,'0 -5px');
-assert.equal(wheel.animations(),2);
-wheel.docEvents.wheel({...scrollEvent,ctrlKey:true});
-wheel.docEvents.wheel({...scrollEvent,target:new wheel.Element(true)});
-assert.equal(wheel.animations(),2);
-wheel.docEvents.pointermove({...wheel.event,clientX:65});
-wheel.advance(16);
-assert.deepEqual(wheel.gradient(),[51,66,81,66]); // resume normal mouse trail
-const resumedPaths=wheel.filledPaths();
-const resumedRear=resumedPaths[resumedPaths.length-2][0];
-assert.ok(Math.abs(resumedRear[2]-66)<3);
-wheel.advance(750);
-assert.equal(wheel.canvas().hidden,true);
-const gentle=run({reduced:true});
-gentle.docEvents.pointermove(gentle.event);
-gentle.docEvents.wheel({...scrollEvent,target:gentle.event.target});
-gentle.advance(16);
-assert.equal(gentle.canvas().hidden,false);
-assert.equal(gentle.animations(),0);
-gentle.advance(260);
-assert.equal(gentle.canvas().hidden,true);
-console.log('PASS Popcat cursor state, native controls, smooth aligned ribbon, wheel direction, reduced-motion and cleanup');
+assert.equal(clean.frames.size,0);
+assert.equal(clean.particles.size,0);
+assert.equal(clean.canvas(),undefined);
+assert.equal(clean.docEvents.wheel,undefined);
+console.log('PASS Popcat cursor, click state, native controls and no trail or scroll stars');
