@@ -804,7 +804,7 @@ def fmt_ts(sec: float) -> str:
 
 
 _OAUTH_CACHE = {"token": "", "expires_at": 0.0}
-DRIVE_ROOT_ID = "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"  # 2ten.dpdns.org root folder
+DRIVE_ROOT_ID = os.environ.get("DRIVE_ROOT_ID", "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi").strip() or "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"
 DEFAULT_MIN_BATCH = 10
 DEFAULT_MAX_WAIT_HOURS = 12.0
 RERUN_QUEUE_FILE = Path(__file__).with_name("rerun_clean_queue.json")
@@ -1248,7 +1248,7 @@ def has_other_active_github_run() -> bool:
         return False
     hdr = {"Authorization": f"Bearer {gh_token}", "Accept": "application/vnd.github+json"}
     for status in ("in_progress", "queued"):
-        for wf_name in ("groq-transcribe-drive.yml", "rerun-clean-2-6.yml"):
+        for wf_name in ("groq-transcribe-drive.yml", "rerun-clean-2-6.yml", "groq-transcribe-drive2.yml"):
             try:
                 r = requests.get(
                     f"https://api.github.com/repos/{gh_repo}/actions/workflows/{wf_name}/runs",
@@ -1372,7 +1372,8 @@ def run_discover(
     # Priority 2: Append dirty SRT rerun queue (Rerun 02..06) if present
     rerun_added = 0
     rerun_remaining_total = 0
-    if RERUN_QUEUE_FILE.exists():
+    skip_rerun_queue = os.environ.get("SKIP_RERUN_QUEUE", "").strip().lower() in ("1", "true", "yes")
+    if not skip_rerun_queue and RERUN_QUEUE_FILE.exists():
         rq = json.loads(RERUN_QUEUE_FILE.read_text(encoding="utf-8"))
         cutoff_raw = rq.get("created_utc") or "2026-12-26T06:01:00Z"
         cutoff_dt = datetime.fromisoformat(cutoff_raw.replace("Z", "+00:00"))
