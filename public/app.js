@@ -442,8 +442,7 @@
         const [sheet, col, row] = tile;
         return `<span class="idol-avatar has-face" aria-hidden="true" style="--idol-image:url('./assets/idol/faces-${sheet}.webp');--idol-x:${col};--idol-y:${row}"></span>`;
       }
-      const initials = name.split(/\s+/).filter(Boolean).slice(0,2).map(word => Array.from(word)[0]).join('').toUpperCase();
-      return `<span class="idol-avatar" aria-hidden="true">${esc(initials)}</span>`;
+      return '<span class="idol-avatar is-placeholder" aria-hidden="true">?</span>';
     };
     const idolEntries = () => {
       const terms = searchKey(idolQuery).split(/\s+/).filter(Boolean);

@@ -99,7 +99,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=21-idol-explorer/);
+assert.match(shell,/premium\.css\?v=22-idol-placeholder/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -335,6 +335,7 @@ window.CINEZERO_IDOL_AVATARS={'hashimoto arina (arata arina)':[0,1,2]};
 go('#browse/movie');
 assert.equal((app.innerHTML.match(/class="idol-card"/g)||[]).length,8);
 assert.match(app.innerHTML,/idol-avatar has-face/);
+assert.equal((app.innerHTML.match(/class="idol-avatar is-placeholder" aria-hidden="true">\?<\/span>/g)||[]).length,7);
 assert.match(app.innerHTML,/data-actor=""/);
 const idolList=nodes['#idolList'], idolExpand=nodes['#idolExpand'], idolSearch=nodes['#idolSearch'], idolSort=nodes['#idolSort'];
 idolExpand.listeners.click();
@@ -461,7 +462,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema46-idol-explorer/);
+assert.match(shell,/app\.js\?v=cinema47-idol-placeholder/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);

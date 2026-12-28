@@ -415,6 +415,7 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
 .idol-card:hover{background:#202229;border-color:#ffffff35}
 .idol-card[aria-pressed=true]{background:#eac16a12;border-color:var(--accent)}
 .idol-avatar{width:48px;height:48px;display:grid;place-content:center;flex:none;border-radius:50%;background:#30333d;color:#e8c680;font-size:1rem;font-weight:800;box-shadow:0 0 0 1px #ffffff1b;overflow:hidden}
+.idol-avatar.is-placeholder{background:#272b34;color:#9ca3af;font-size:1.45rem;font-weight:750}
 .idol-avatar.has-face{background-image:var(--idol-image);background-size:1200% 1000%;background-position:calc(var(--idol-x) * 100% / 11) calc(var(--idol-y) * 100% / 9);background-repeat:no-repeat}
 .idol-card[aria-pressed=true] .idol-avatar{box-shadow:0 0 0 2px var(--accent)}
 .idol-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
