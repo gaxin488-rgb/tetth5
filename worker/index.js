@@ -1,4 +1,5 @@
 import driveTest from "./drive-test.mjs";
+import handleNativeHls from "./hls-drive.mjs";
 import { guardVideoRequest } from "./video-bulk-guard.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
@@ -167,6 +168,7 @@ async function nativeSeriesMedia(request, env, url) {
 }
 
 async function handleApi(request, env, ctx, url) {
+  if (url.pathname.startsWith("/api/native-hls/")) return handleNativeHls(request, env, url, ctx);
   if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url);
   if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url,ctx);
   const method = request.method.toUpperCase();
@@ -480,7 +482,12 @@ async function getMovie(env, slug) {
   }
   const movie = await env.DB.prepare(`SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres FROM movies m WHERE m.slug=? AND m.status='published'`).bind(slug).first();
   if (!movie) return json({ error: 'movie_not_found' }, 404);
-  const episodes = await env.DB.prepare(`SELECT id, season_number, episode_number, title, duration_minutes, video_key, video_url FROM episodes WHERE movie_id=? AND status='published' ORDER BY season_number, episode_number`).bind(movie.id).all();
+  let episodes;
+  try {
+    episodes = await env.DB.prepare(`SELECT id, season_number, episode_number, title, duration_minutes, video_key, video_url, hls_url FROM episodes WHERE movie_id=? AND status='published' ORDER BY season_number, episode_number`).bind(movie.id).all();
+  } catch {
+    episodes = await env.DB.prepare(`SELECT id, season_number, episode_number, title, duration_minutes, video_key, video_url FROM episodes WHERE movie_id=? AND status='published' ORDER BY season_number, episode_number`).bind(movie.id).all();
+  }
   const playableEpisodes = (episodes.results || []).map(ep => {
     const n=Number(ep.episode_number);
     const drive=slug === 'yosuga-no-sora' && env.NATIVE_DRIVE_ENABLED === "1" && env.DRIVE_PUBLIC_API_KEY &&
@@ -608,11 +615,17 @@ async function resolveMovieId(env, body) {
   return movie ? Number(movie.id) : 0;
 }
 
+async function ensureHlsColumn(env) {
+  if (!env.DB) return;
+  try { await env.DB.prepare('ALTER TABLE movies ADD COLUMN hls_url TEXT').run(); } catch {}
+}
+
 async function createMovie(request, env, ctx) {
   const b = normalizeMovie(await readJson(request));
   if (!b.title || !b.slug || !b.description) return json({ error: 'title, slug và description là bắt buộc' }, 400);
-  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,telegram_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags
+  await ensureHlsColumn(env);
+  const result = await env.DB.prepare(`INSERT INTO movies(slug,title,original_title,type,description,release_year,duration_minutes,status,quality,age_rating,country,poster_url,backdrop_url,video_key,video_url,telegram_url,hls_url,featured,tags,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now'))`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.hls_url,b.featured,b.tags
   ).run();
   await syncGenres(env, Number(result.meta.last_row_id), b.genres);
   purgeMoviesCache(ctx);
@@ -621,8 +634,9 @@ async function createMovie(request, env, ctx) {
 
 async function updateMovie(request, env, id, ctx) {
   const b = normalizeMovie(await readJson(request));
-  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,telegram_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
-    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.featured,b.tags,id
+  await ensureHlsColumn(env);
+  await env.DB.prepare(`UPDATE movies SET slug=?,title=?,original_title=?,type=?,description=?,release_year=?,duration_minutes=?,status=?,quality=?,age_rating=?,country=?,poster_url=?,backdrop_url=?,video_key=?,video_url=?,telegram_url=?,hls_url=?,featured=?,tags=?,updated_at=datetime('now') WHERE id=?`).bind(
+    b.slug,b.title,b.original_title,b.type,b.description,b.release_year,b.duration_minutes,b.status,b.quality,b.age_rating,b.country,b.poster_url,b.backdrop_url,b.video_key,b.video_url,b.telegram_url,b.hls_url,b.featured,b.tags,id
   ).run();
   await syncGenres(env, id, b.genres);
   purgeMoviesCache(ctx);
@@ -749,7 +763,7 @@ function normalizeMovie(b) {
     type: b.type === 'series' ? 'series' : 'movie', description: String(b.description || '').trim().slice(0,5000), release_year: clampInt(b.release_year,1888,2200,2026),
     duration_minutes: clampInt(b.duration_minutes,1,10000,90), status: b.status === 'draft' ? 'draft' : 'published', quality: String(b.quality || 'HD').slice(0,30),
     age_rating: String(b.age_rating || 'T13').slice(0,20), country: String(b.country || 'Việt Nam').slice(0,100), poster_url: String(b.poster_url || '/assets/posters/hanh-trinh-sao-bang.svg').slice(0,1000),
-    backdrop_url: String(b.backdrop_url || '/assets/backdrops/hanh-trinh-sao-bang.svg').slice(0,1000), video_key: emptyNull(b.video_key), video_url: emptyNull(b.video_url), telegram_url: emptyNull(b.telegram_url),
+    backdrop_url: String(b.backdrop_url || '/assets/backdrops/hanh-trinh-sao-bang.svg').slice(0,1000), video_key: emptyNull(b.video_key), video_url: emptyNull(b.video_url), telegram_url: emptyNull(b.telegram_url), hls_url: emptyNull(b.hls_url),
     featured: b.featured ? 1 : 0, tags: String(b.tags || '').trim().slice(0,1000), genres: Array.isArray(b.genres) ? b.genres.map(x=>String(x).trim()).filter(Boolean) : []
   };
 }

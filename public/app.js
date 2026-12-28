@@ -672,16 +672,25 @@
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
     const telegramUrl = String(selectedEpisode?.telegram_url || m.telegram_url || '').trim();
+    const rawHlsUrl = String(selectedEpisode?.hls_url || m.hls_url || '').trim() ||
+      (/^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/drive\/)/i.test(String(sourceUrl || '').trim()) || /\.m3u8(?:$|\?)/i.test(String(sourceUrl || '').trim()) ? String(sourceUrl || '').trim() : '');
+    const hlsIsDrive = /^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/)/i.test(rawHlsUrl);
+    const hlsSource = !rawHlsUrl ? ''
+      : (hlsIsDrive && !IS_FILE_PREVIEW
+        ? (episodeNumber > 0 ? `/api/native-hls/${encodeURIComponent(slug)}/${episodeNumber}/index.m3u8` : `/api/native-hls/${encodeURIComponent(slug)}/index.m3u8`)
+        : (hlsIsDrive ? '' : rawHlsUrl));
     const directSeries = !IS_FILE_PREVIEW && slug === 'yosuga-no-sora' && episodeNumber === 1;
     const driveTest = directSeries;
     const drive = drivePreview(sourceUrl);
     const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && Boolean(drive);
     const driveSource = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
-      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : drive ? '' : sourceUrl);
+      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : (drive || hlsIsDrive) ? '' : sourceUrl);
     const preferredServer = store.get('cinezero_preferred_server', 'telegram');
-    let activeServer = preferredServer === 'drive' && driveSource ? 'drive'
-      : (telegramUrl ? 'telegram' : 'drive');
-    const source = activeServer === 'telegram' ? telegramUrl : driveSource;
+    let activeServer = preferredServer === 'hls' && hlsSource ? 'hls'
+      : preferredServer === 'drive' && driveSource ? 'drive'
+      : preferredServer === 'telegram' && telegramUrl ? 'telegram'
+      : (telegramUrl ? 'telegram' : driveSource ? 'drive' : hlsSource ? 'hls' : 'drive');
+    const source = activeServer === 'hls' ? hlsSource : activeServer === 'telegram' ? telegramUrl : driveSource;
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const nativeVideo = Boolean(source);
     const useStandalone = nativeVideo && typeof window.CineZeroNative?.connect === 'function';
@@ -690,6 +699,7 @@
         <nav class="watch-servers" aria-label="Danh sách server">
           <button type="button" class="watch-server-btn" data-server="drive" aria-pressed="${activeServer === 'drive'}" ${driveSource ? '' : 'disabled'}>#1</button>
           <button type="button" class="watch-server-btn" data-server="telegram" aria-pressed="${activeServer === 'telegram'}" ${telegramUrl ? '' : 'disabled'}>#2</button>
+          ${hlsSource ? `<button type="button" class="watch-server-btn" data-server="hls" aria-pressed="${activeServer === 'hls'}">#3 HLS</button>` : ''}
         </nav>
       </div>
     </section>`;
@@ -728,8 +738,10 @@
     const serverButtons = [...document.querySelectorAll('[data-server]')];
     const video = document.querySelector('#videoPlayer');
     let autoSwitched = false;
+    const serverUrlFor = name => name === 'hls' ? hlsSource : name === 'telegram' ? telegramUrl : driveSource;
+    const serverLabelFor = name => name === 'hls' ? '#3 HLS' : name === 'telegram' ? '#2' : '#1';
     const switchServer = (next, reason = '') => {
-      const nextUrl = next === 'telegram' ? telegramUrl : driveSource;
+      const nextUrl = serverUrlFor(next);
       if (!nextUrl || next === activeServer) return false;
       activeServer = next;
       store.set('cinezero_preferred_server', next);
@@ -737,17 +749,21 @@
       if (video) {
         const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const wasPlaying = !video.paused;
-        const sourceEl = video.querySelector('source');
-        if (sourceEl) sourceEl.src = nextUrl;
         video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
-        video.src = nextUrl;
-        video.load();
-        video.addEventListener('loadedmetadata', () => {
-          if (resumeAt > 2 && resumeAt < video.duration - 5) video.currentTime = resumeAt;
-          if (wasPlaying) video.play().catch(() => {});
-        }, { once: true });
+        if (typeof window.CineZeroNative?.setSource === 'function') {
+          window.CineZeroNative.setSource(video, nextUrl, { autoPlay: wasPlaying, resumeAt });
+        } else {
+          const sourceEl = video.querySelector('source');
+          if (sourceEl) sourceEl.src = nextUrl;
+          video.src = nextUrl;
+          video.load();
+          video.addEventListener('loadedmetadata', () => {
+            if (resumeAt > 2 && resumeAt < video.duration - 5) video.currentTime = resumeAt;
+            if (wasPlaying) video.play().catch(() => {});
+          }, { once: true });
+        }
       }
-      notify(reason || (activeServer === 'telegram' ? 'Đã chuyển sang #2' : 'Đã chuyển sang #1'));
+      notify(reason || `Đã chuyển sang ${serverLabelFor(activeServer)}`);
       return true;
     };
     serverButtons.forEach(btn => {
@@ -757,14 +773,11 @@
       const unavailable = document.querySelector('#videoUnavailable');
       const reportVideoError = () => {
         if (!autoSwitched) {
-          if (activeServer === 'telegram' && driveSource) {
+          const fallbacks = ['hls', 'drive', 'telegram'].filter(s => s !== activeServer && serverUrlFor(s));
+          if (fallbacks.length) {
             autoSwitched = true;
-            switchServer('drive', '#2 chưa phản hồi, tự chuyển sang #1');
-            return;
-          }
-          if (activeServer === 'drive' && telegramUrl) {
-            autoSwitched = true;
-            switchServer('telegram', '#1 quá tải, tự chuyển sang #2');
+            const target = fallbacks[0];
+            switchServer(target, `${serverLabelFor(activeServer)} chưa phản hồi, tự chuyển sang ${serverLabelFor(target)}`);
             return;
           }
         }

@@ -1,0 +1,2 @@
+ALTER TABLE movies ADD COLUMN hls_url TEXT;
+ALTER TABLE episodes ADD COLUMN hls_url TEXT;

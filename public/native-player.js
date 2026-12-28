@@ -1,5 +1,76 @@
 (function () {
   'use strict';
+  const HLS_CDN = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js';
+  const hlsInstances = new WeakMap();
+  let hlsLoader = null;
+  const isHlsUrl = url => /\.m3u8(?:$|\?|#)/i.test(String(url || '').trim());
+  const isAppleNativeHls = video => {
+    if (!video || !video.canPlayType('application/vnd.apple.mpegurl')) return false;
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|Android/i.test(ua));
+  };
+  const loadHlsLib = () => {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (!hlsLoader) {
+      hlsLoader = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = HLS_CDN;
+        s.async = true;
+        s.onload = () => (window.Hls ? resolve(window.Hls) : reject(new Error('hls_unavailable')));
+        s.onerror = () => { hlsLoader = null; reject(new Error('hls_load_failed')); };
+        document.head.appendChild(s);
+      });
+    }
+    return hlsLoader;
+  };
+  function destroyHls(video) {
+    const inst = hlsInstances.get(video);
+    if (inst) {
+      hlsInstances.delete(video);
+      try { inst.destroy(); } catch {}
+    }
+  }
+  async function setSource(video, url, { autoPlay = false, resumeAt = 0 } = {}) {
+    if (!video || !url) return;
+    destroyHls(video);
+    video.dataset.mediaSrc = url;
+    const applyResume = () => {
+      if (resumeAt > 2 && Number.isFinite(video.duration) && resumeAt < video.duration - 5) {
+        video.currentTime = resumeAt;
+      }
+      if (autoPlay) video.play().catch(() => {});
+    };
+    if (!isHlsUrl(url) || isAppleNativeHls(video)) {
+      const sourceEl = video.querySelector('source');
+      if (sourceEl) sourceEl.src = url;
+      video.src = url;
+      video.load();
+      if (resumeAt > 2 || autoPlay) video.addEventListener('loadedmetadata', applyResume, { once: true });
+      return;
+    }
+    try {
+      const Hls = await loadHlsLib();
+      if (!video.isConnected || video.dataset.mediaSrc !== url) return;
+      if (Hls && Hls.isSupported()) {
+        video.removeAttribute('src');
+        const hls = new Hls({ enableWorker: true, maxBufferLength: 30, maxMaxBufferLength: 60 });
+        hlsInstances.set(video, hls);
+        hls.on(Hls.Events.MANIFEST_PARSED, applyResume);
+        hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (!data?.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+          destroyHls(video);
+          video.dispatchEvent(new Event('error'));
+        });
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        return;
+      }
+    } catch {}
+    video.src = url;
+    video.load();
+    if (resumeAt > 2 || autoPlay) video.addEventListener('loadedmetadata', applyResume, { once: true });
+  }
   const time = seconds => {
     const value = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
     const parts = [Math.floor(value / 3600), Math.floor(value % 3600 / 60), value % 60];
@@ -51,7 +122,10 @@
     trackEl?.addEventListener('load',()=>{root.dataset.captions='true';redraw();});
     trackEl?.addEventListener('error',()=>{root.dataset.captions='false';redraw()});
     let pending=false, timer=0, generation=0;
-    const initialSource=video.getAttribute('src');
+    const initialSource=video.dataset.mediaSrc || video.getAttribute('src');
+    if (initialSource && isHlsUrl(initialSource)) {
+      setSource(video, initialSource);
+    }
     const notice=(text)=>{(err.querySelector('p')||err).textContent=text;err.hidden=false;};
     const clear=()=>{clearTimeout(timer);pending=false;};
     const tryStart=(retry=false)=>{
@@ -59,9 +133,13 @@
       pending=true;
       clearTimeout(timer);
       if (video.readyState<2 || retry) notice(retry ? 'Đang thử tải lại video…' : 'Đang tải video…');
+      const currentSrc = video.dataset.mediaSrc || video.getAttribute('src') || initialSource;
       if (retry || video.error) {
-        if (!video.hasAttribute('src') && initialSource) video.setAttribute('src',initialSource);
-        video.load();
+        if (currentSrc && isHlsUrl(currentSrc)) setSource(video, currentSrc);
+        else {
+          if (!video.hasAttribute('src') && currentSrc) video.setAttribute('src',currentSrc);
+          video.load();
+        }
       }
       const fail=()=>{
         if(turn!==generation || !root.isConnected || !pending)return;
@@ -214,5 +292,5 @@
     });
     update();redraw();
   }
-  window.CineZeroNative={connect};
+  window.CineZeroNative={connect, setSource, destroy: destroyHls};
 })();

@@ -59,6 +59,7 @@
     movieForm.elements.backdrop_url.value = movie.backdrop_url || '';
     movieForm.elements.video_url.value = movie.video_url || '';
     movieForm.elements.telegram_url.value = movie.telegram_url || '';
+    if (movieForm.elements.hls_url) movieForm.elements.hls_url.value = movie.hls_url || '';
     movieForm.elements.video_key.value = movie.video_key || '';
     movieFormHeading.textContent = `Đang sửa: ${movie.title}`;
     movieSubmitBtn.textContent = 'Lưu cập nhật';

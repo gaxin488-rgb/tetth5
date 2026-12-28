@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS movies (
   backdrop_url TEXT NOT NULL,
   video_key TEXT,
   video_url TEXT,
+  telegram_url TEXT,
+  hls_url TEXT,
   featured INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -25,7 +27,7 @@ CREATE TABLE IF NOT EXISTS genres (id INTEGER PRIMARY KEY AUTOINCREMENT, name TE
 CREATE TABLE IF NOT EXISTS movie_genres (movie_id INTEGER NOT NULL, genre_id INTEGER NOT NULL, PRIMARY KEY(movie_id,genre_id), FOREIGN KEY(movie_id) REFERENCES movies(id) ON DELETE CASCADE, FOREIGN KEY(genre_id) REFERENCES genres(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS episodes (
   id INTEGER PRIMARY KEY AUTOINCREMENT, movie_id INTEGER NOT NULL, season_number INTEGER NOT NULL DEFAULT 1, episode_number INTEGER NOT NULL,
-  title TEXT NOT NULL, duration_minutes INTEGER, status TEXT NOT NULL DEFAULT 'published', video_key TEXT, video_url TEXT,
+  title TEXT NOT NULL, duration_minutes INTEGER, status TEXT NOT NULL DEFAULT 'published', video_key TEXT, video_url TEXT, hls_url TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(movie_id,season_number,episode_number), FOREIGN KEY(movie_id) REFERENCES movies(id) ON DELETE CASCADE
 );

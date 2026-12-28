@@ -49,15 +49,34 @@ async function googleFailureReason(res) {
   } catch {return "";}
   finally {await reader.cancel().catch(()=>{});}
 }
+function resolveDriveCredentials(env, account="default") {
+  if (account === "hls") {
+    if (env.HLS_DRIVE_SERVICE_EMAIL && env.HLS_DRIVE_SERVICE_PK) {
+      return { email: env.HLS_DRIVE_SERVICE_EMAIL, pk: env.HLS_DRIVE_SERVICE_PK, apiKey: "" };
+    }
+    if (env.HLS_DRIVE_PUBLIC_API_KEY) {
+      return { email: "", pk: "", apiKey: env.HLS_DRIVE_PUBLIC_API_KEY };
+    }
+  }
+  return {
+    email: env.DRIVE_SERVICE_EMAIL || "",
+    pk: env.DRIVE_SERVICE_PK || "",
+    apiKey: env.DRIVE_PUBLIC_API_KEY || ""
+  };
+}
 export function makeWorker(fetcher=fetch) {
   const tokenCache = new WeakMap();
-  async function accessToken(env) {
+  async function accessToken(env, account="default") {
+    const creds = resolveDriveCredentials(env, account);
+    const cacheKey = `${account}:${creds.email}`;
     const now=Math.floor(Date.now()/1000);
-    const cached=tokenCache.get(env);
+    let envMap = tokenCache.get(env);
+    if (!envMap) { envMap = new Map(); tokenCache.set(env, envMap); }
+    const cached=envMap.get(cacheKey);
     if (cached && cached.until>now+60) return cached.token;
     let key;
     try {
-      const pk=String(env.DRIVE_SERVICE_PK || "")
+      const pk=String(creds.pk || "")
         .replace(/\\+n/g,"")
         .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----/g,"")
         .replace(/[^A-Za-z0-9+/=]/g,"");
@@ -66,32 +85,41 @@ export function makeWorker(fetcher=fetch) {
       throw new Error("pk_invalid");
     }
     const encode=x=>b64url(enc.encode(JSON.stringify(x)));
-    const payload=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:env.DRIVE_SERVICE_EMAIL,scope:"https://www.googleapis.com/auth/drive.readonly",aud:GOOGLE_TOKEN,iat:now,exp:now+3600});
+    const payload=encode({alg:"RS256",typ:"JWT"})+"."+encode({iss:creds.email,scope:"https://www.googleapis.com/auth/drive.readonly",aud:GOOGLE_TOKEN,iat:now,exp:now+3600});
     const jwt=payload+"."+b64url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(payload))));
     const token=await fetcher(GOOGLE_TOKEN,{method:"POST",redirect:"manual",body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:jwt})});
     if(!token.ok) throw new Error("drive_token");
     const value=await token.json();
     if(typeof value.access_token!=="string" || !value.access_token || !Number.isFinite(value.expires_in)) throw new Error("drive_token");
-    tokenCache.set(env,{token:value.access_token,until:now+Number(value.expires_in)});
+    envMap.set(cacheKey,{token:value.access_token,until:now+Number(value.expires_in)});
     return value.access_token;
   }
-  async function stream(req,env,fileId) {
+  async function authHeaders(env, account="default") {
+    const creds = resolveDriveCredentials(env, account);
+    if (creds.email && creds.pk) return { authorization: "Bearer " + await accessToken(env, account) };
+    if (creds.apiKey) return { "x-goog-api-key": creds.apiKey };
+    return null;
+  }
+  async function stream(req,env,fileId,opts={}) {
     if (req.method!=="GET" && req.method!=="HEAD") return reply(null,405,{allow:"GET, HEAD"});
+    const account = opts.account || "default";
+    const outType = opts.contentType || "video/mp4";
+    const allowTypes = opts.allowTypes || ["video/mp4","application/octet-stream"];
     try {
       const head=req.method==="HEAD";
       if(!/^[A-Za-z0-9_-]{10,128}$/.test(fileId||"")) return reply("Chưa cấu hình quyền đọc MP4.",503);
       const requested=req.headers.get("range");
       if(requested && !/^bytes=(?:\d+-\d*|-\d+)$/.test(requested)) return reply("Range không hợp lệ.",400);
-      const hasServiceAccount = Boolean(env.DRIVE_SERVICE_EMAIL && env.DRIVE_SERVICE_PK);
-      const apiKey=env.DRIVE_PUBLIC_API_KEY;
-      if(!hasServiceAccount && !apiKey) return reply("Chưa cấu hình quyền đọc MP4.",503);
-      const headers=hasServiceAccount ? {authorization:"Bearer "+await accessToken(env)} : {"x-goog-api-key":apiKey};
+      const headers = await authHeaders(env, account);
+      if(!headers) return reply("Chưa cấu hình quyền đọc MP4.",503);
       if(head) headers.range="bytes=0-0";
       else if(requested) headers.range=requested;
-      const url=DRIVE+fileId+"?alt=media";
+      const url=DRIVE+fileId+"?alt=media&supportsAllDrives=true";
+      const legacyUrl=DRIVE+fileId+"?alt=media";
+      const targetUrl = account === "default" ? legacyUrl : url;
       let result;
       for (let attempt=0; attempt<2; attempt++) {
-        try {result=await fetchMedia(fetcher,url,headers);}
+        try {result=await fetchMedia(fetcher,targetUrl,headers);}
         catch (error) {
           if (attempt || !headers.range || ["redirect_invalid","redirect_host"].includes(error?.message)) throw error;
           continue;
@@ -104,15 +132,17 @@ export function makeWorker(fetcher=fetch) {
         await result.body?.cancel().catch(()=>{});
         return reply(null,416,range ? {"content-range":range,"accept-ranges":"bytes"}:{});
       }
-      const type=result.headers.get("content-type")?.split(";")[0];
-      if(![200,206].includes(result.status) || (headers.range && (result.status!==206 || !/^bytes \d+-\d+\/\d+$/.test(range||""))) || !["video/mp4","application/octet-stream"].includes(type)) {
+      const type=result.headers.get("content-type")?.split(";")[0]?.trim()?.toLowerCase();
+      const typeOk = !allowTypes || allowTypes.includes(type);
+      if(![200,206].includes(result.status) || (headers.range && (result.status!==206 || !/^bytes \d+-\d+\/\d+$/.test(range||""))) || !typeOk) {
         const reason=result.status>=400 ? await googleFailureReason(result) : "";
         if (!result.bodyUsed) await result.body?.cancel().catch(()=>{});
         const diag={"x-cinezero-drive-status":String(result.status)};
         if(reason) diag["x-cinezero-drive-reason"]=reason;
         return reply("Drive không trả video hoặc không hỗ trợ đoạn được yêu cầu.",502,diag);
       }
-      const out={"content-type":"video/mp4","accept-ranges":"bytes"};
+      const out={"content-type":outType,"accept-ranges":"bytes"};
+      if (opts.cacheControl) out["cache-control"] = opts.cacheControl;
       const length=head ? range.split("/")[1] : result.headers.get("content-length");
       if(length) out["content-length"]=length;
       if(!head && range) out["content-range"]=range;
@@ -123,7 +153,67 @@ export function makeWorker(fetcher=fetch) {
       return reply("Không kết nối được nguồn phát.",502,{"x-cinezero-drive-error":reason});
     }
   }
-  return {stream,async fetch(req,env) {
+  async function readText(env, fileId, opts={}) {
+    const account = opts.account || "hls";
+    const maxBytes = opts.maxBytes || 4 * 1024 * 1024;
+    if (!/^[A-Za-z0-9_-]{10,128}$/.test(fileId || "")) throw new Error("invalid_file_id");
+    const headers = await authHeaders(env, account);
+    if (!headers) throw new Error("drive_unconfigured");
+    const res = await fetchMedia(fetcher, `${DRIVE}${fileId}?alt=media&supportsAllDrives=true`, headers);
+    if (!res.ok) {
+      const reason = await googleFailureReason(res);
+      if (!res.bodyUsed) await res.body?.cancel().catch(()=>{});
+      const err = new Error(reason || `drive_status_${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > maxBytes) throw new Error("playlist_too_large");
+    return new TextDecoder("utf-8").decode(buf);
+  }
+  async function getMetadata(env, fileId, opts={}) {
+    const account = opts.account || "hls";
+    if (!/^[A-Za-z0-9_-]{10,128}$/.test(fileId || "")) throw new Error("invalid_file_id");
+    const headers = await authHeaders(env, account);
+    if (!headers) throw new Error("drive_unconfigured");
+    const fields = encodeURIComponent(opts.fields || "id,name,mimeType,parents");
+    const res = await fetcher(`${DRIVE}${fileId}?fields=${fields}&supportsAllDrives=true`, { headers, redirect: "manual" });
+    if (!res.ok) {
+      const reason = await googleFailureReason(res);
+      if (!res.bodyUsed) await res.body?.cancel().catch(()=>{});
+      const err = new Error(reason || `drive_status_${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+  async function listFolderFiles(env, folderId, opts={}) {
+    const account = opts.account || "hls";
+    if (!/^[A-Za-z0-9_-]{10,128}$/.test(folderId || "")) throw new Error("invalid_folder_id");
+    const headers = await authHeaders(env, account);
+    if (!headers) throw new Error("drive_unconfigured");
+    const files = [];
+    let pageToken = "";
+    for (let page = 0; page < 20; page++) {
+      const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+      const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : "";
+      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=nextPageToken,files(id,name,mimeType)&pageSize=1000&includeItemsFromAllDrives=true&supportsAllDrives=true${tokenParam}`;
+      const res = await fetcher(url, { headers, redirect: "manual" });
+      if (!res.ok) {
+        const reason = await googleFailureReason(res);
+        if (!res.bodyUsed) await res.body?.cancel().catch(()=>{});
+        const err = new Error(reason || `drive_status_${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      const data = await res.json();
+      if (Array.isArray(data.files)) files.push(...data.files);
+      if (!data.nextPageToken) break;
+      pageToken = data.nextPageToken;
+    }
+    return files;
+  }
+  return {stream, readText, getMetadata, listFolderFiles, async fetch(req,env) {
     const {pathname}=new URL(req.url);
     if (env.DRIVE_TEST_ENABLED !== "1") return reply(null,404);
     if (pathname!=="/_drive-test" && pathname!=="/_drive-test/video.mp4") return reply(null,404);
