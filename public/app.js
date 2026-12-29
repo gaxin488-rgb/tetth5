@@ -699,8 +699,10 @@
   }
 
   function nativeMoviePlayer(source, backdrop, track, nextHref = "") {
+    // Let the native player attach HLS before the browser tries the raw manifest.
+    const mediaAttr = /\.m3u8(?:$|\?|#)/i.test(String(source || '')) ? `data-media-src="${esc(source)}"` : `src="${esc(source)}"`;
     return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero" data-captions="${Boolean(track)}">
-      <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" src="${esc(source)}">${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
+      <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" ${mediaAttr}>${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
       <div class="native-caption" hidden></div></div>
       <div class="native-controls"><div class="native-timeline"><input class="native-seek" type="range" min="0" max="1" step=".05" value="0" aria-label="Thanh tua"><output class="native-seek-tooltip" hidden></output></div>
       <div class="native-controls-row">
@@ -735,9 +737,9 @@
     const episodeLabel = selectedEpisode ? `Tập ${String(episodeNumber).padStart(2, '0')}` : '';
     const sourceKey = selectedEpisode?.video_key || m.video_key;
     const sourceUrl = selectedEpisode?.video_url || m.video_url;
-    const telegramUrl = String(selectedEpisode?.telegram_url || m.telegram_url || '').trim();
-    const rawHlsUrl = String(selectedEpisode?.hls_url || m.hls_url || '').trim() ||
-      (/^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/drive\/)/i.test(String(sourceUrl || '').trim()) || /\.m3u8(?:$|\?)/i.test(String(sourceUrl || '').trim()) ? String(sourceUrl || '').trim() : '');
+    const directUrl = String(sourceUrl || '').trim();
+    const sourceUrlIsHls = /^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/drive\/)/i.test(directUrl) || /\.m3u8(?:$|\?|#)/i.test(directUrl);
+    const rawHlsUrl = String(selectedEpisode?.hls_url || m.hls_url || '').trim() || (sourceUrlIsHls ? directUrl : '');
     const hlsIsDrive = /^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/)/i.test(rawHlsUrl);
     const hlsSource = !rawHlsUrl ? ''
       : (hlsIsDrive && !IS_FILE_PREVIEW
@@ -748,22 +750,19 @@
     const drive = drivePreview(sourceUrl);
     const useDriveProxy = !IS_FILE_PREVIEW && m.type === 'movie' && Boolean(drive);
     const driveSource = useDriveProxy ? `/api/native-drive/${encodeURIComponent(slug)}.mp4` : driveTest ? '/_drive-test/video.mp4'
-      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : (drive || hlsIsDrive) ? '' : sourceUrl);
-    const preferredServer = store.get('cinezero_preferred_server', 'telegram');
-    let activeServer = preferredServer === 'hls' && hlsSource ? 'hls'
-      : preferredServer === 'drive' && driveSource ? 'drive'
-      : preferredServer === 'telegram' && telegramUrl ? 'telegram'
-      : (telegramUrl ? 'telegram' : driveSource ? 'drive' : hlsSource ? 'hls' : 'drive');
-    const source = activeServer === 'hls' ? hlsSource : activeServer === 'telegram' ? telegramUrl : driveSource;
+      : (sourceKey && !IS_FILE_PREVIEW ? `/media/${sourceKey.split('/').map(encodeURIComponent).join('/')}` : (drive || sourceUrlIsHls) ? '' : directUrl);
+    // One public server: prefer native HLS and fall back to the existing Drive source.
+    // Ignore obsolete server preferences; Telegram is no longer a playback route.
+    let activeServer = hlsSource ? 'hls' : 'drive';
+    const serverUrlFor = name => name === 'hls' ? hlsSource : name === 'drive' ? driveSource : '';
+    const source = serverUrlFor(activeServer);
     const watchKey = driveTest ? 'drive-test:yosuga-no-sora:1' : `${slug}:${episodeNumber || 0}`;
     const nativeVideo = Boolean(source);
     const useStandalone = nativeVideo && typeof window.CineZeroNative?.connect === 'function';
     const serverMenu = `<section class="watch-panel watch-server-panel" aria-label="Chọn server">
       <div class="watch-server-head"><h2>Server</h2>
         <nav class="watch-servers" aria-label="Danh sách server">
-          <button type="button" class="watch-server-btn" data-server="drive" aria-pressed="${activeServer === 'drive'}" ${driveSource ? '' : 'disabled'}>#1</button>
-          <button type="button" class="watch-server-btn" data-server="telegram" aria-pressed="${activeServer === 'telegram'}" ${telegramUrl ? '' : 'disabled'}>#2</button>
-          ${hlsSource ? `<button type="button" class="watch-server-btn" data-server="hls" aria-pressed="${activeServer === 'hls'}">#3 HLS</button>` : ''}
+          <button type="button" class="watch-server-btn" data-server="primary" aria-pressed="${nativeVideo}" ${nativeVideo ? '' : 'disabled'}>#1</button>
         </nav>
       </div>
     </section>`;
@@ -793,23 +792,18 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber), nextHref) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="video/mp4">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber), nextHref) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="${activeServer === 'hls' ? 'application/vnd.apple.mpegurl' : 'video/mp4'}">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${serverMenu}
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
       ${nativeVideo && !useStandalone ? `<div class="watch-panel" hidden><label for="subtitleSelect">Phụ đề rời</label><select id="subtitleSelect" disabled><option value="off">Tắt</option></select><p class="subtitle-status" id="subtitleStatus" role="status">Đang kiểm tra phụ đề…</p></div>` : ''}</div>${recommendations}</div></section>`;
     document.querySelector('#episodeSelect')?.addEventListener('change', event => { location.hash = `watch/${encodeURIComponent(slug)}/${event.currentTarget.value}`; });
-    const serverButtons = [...document.querySelectorAll('[data-server]')];
     const video = document.querySelector('#videoPlayer');
     let autoSwitched = false;
-    const serverUrlFor = name => name === 'hls' ? hlsSource : name === 'telegram' ? telegramUrl : driveSource;
-    const serverLabelFor = name => name === 'hls' ? '#3 HLS' : name === 'telegram' ? '#2' : '#1';
     const switchServer = (next, reason = '') => {
       const nextUrl = serverUrlFor(next);
       if (!nextUrl || next === activeServer) return false;
       activeServer = next;
-      store.set('cinezero_preferred_server', next);
-      serverButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.server === activeServer)));
       if (video) {
         const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const wasPlaying = !video.paused;
@@ -827,21 +821,17 @@
           }, { once: true });
         }
       }
-      notify(reason || `Đã chuyển sang ${serverLabelFor(activeServer)}`);
+      notify(reason || 'Đã đổi nguồn phát trong Server #1');
       return true;
     };
-    serverButtons.forEach(btn => {
-      btn.addEventListener('click', () => { switchServer(btn.dataset.server); });
-    });
     if (video) {
       const unavailable = document.querySelector('#videoUnavailable');
       const reportVideoError = () => {
         if (!autoSwitched) {
-          const fallbacks = ['hls', 'drive', 'telegram'].filter(s => s !== activeServer && serverUrlFor(s));
-          if (fallbacks.length) {
+          const target = activeServer === 'hls' && driveSource && driveSource !== hlsSource ? 'drive' : '';
+          if (target) {
             autoSwitched = true;
-            const target = fallbacks[0];
-            switchServer(target, `${serverLabelFor(activeServer)} chưa phản hồi, tự chuyển sang ${serverLabelFor(target)}`);
+            switchServer(target, 'HLS chưa phản hồi, Server #1 tự chuyển sang Drive');
             return;
           }
         }
@@ -849,7 +839,10 @@
       };
       video.addEventListener('error', reportVideoError);
       video.querySelector('source')?.addEventListener('error', reportVideoError);
-      video.addEventListener('loadedmetadata', () => { if (unavailable) unavailable.hidden = true; });
+      video.addEventListener('loadedmetadata', () => {
+        if (unavailable) unavailable.hidden = true;
+        if (autoSwitched) video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
+      });
       video.addEventListener('loadedmetadata', () => { if (progress > 10 && progress < video.duration - 20) video.currentTime = progress; });
       let lastSaved = 0;
       video.addEventListener('timeupdate', () => { if (video.currentTime - lastSaved > 5) { const p = store.get('cinezero_progress', {}); p[watchKey] = Math.floor(video.currentTime); store.set('cinezero_progress', p); lastSaved = video.currentTime; } });
