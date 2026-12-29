@@ -462,7 +462,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema47-idol-placeholder/);
+assert.match(shell,/app\.js\?v=cinema48-idol-more/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
@@ -488,5 +488,5 @@ assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
 await import('./test-popcat-cursor.mjs');
 
 assert.doesNotMatch(premiumCSS,/#cz-cursor-trail/);
-assert.match(shell,/data\/idol-avatars\.js\?v=1/);
+assert.match(shell,/data\/idol-avatars\.js\?v=2/);
 assert.doesNotMatch(premiumCSS,/\.cz-cursor-meteor::(?:before|after)/);
