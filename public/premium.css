@@ -408,7 +408,10 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
 .idol-search svg{width:16px;height:16px;color:var(--muted);flex:none}
 .idol-search input{min-width:0;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;outline:none}
 .idol-search:focus-within{border-color:var(--accent)}
-.idol-sort select{padding:0 26px 0 10px;cursor:pointer;max-width:100%}
+.idol-sort{position:relative;display:inline-flex;align-items:center;flex:none}
+.idol-sort select{display:block;appearance:none;-webkit-appearance:none;padding:0 34px 0 12px;cursor:pointer;max-width:100%;line-height:1.2}
+.idol-sort::after,.idol-expand span::before{content:"";position:absolute;top:50%;width:8px;height:8px;box-sizing:border-box;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.idol-sort::after{right:13px;color:var(--text)}
 .idol-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .idol-list.is-expanded{max-height:430px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px}
 .idol-card{min-width:0;min-height:68px;display:flex;align-items:center;gap:10px;text-align:left;padding:9px 10px;border:1px solid #ffffff13;border-radius:10px;background:#16181d;color:var(--text);font:inherit;cursor:pointer;transition:background .16s,border-color .16s}
@@ -423,8 +426,11 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
 .idol-copy small{font-size:.72rem;line-height:1.15;color:var(--muted)}
 .idol-footer{display:flex;align-items:center;gap:12px;margin-top:9px;flex-wrap:wrap}
 .idol-footer p{font-size:.72rem;color:var(--muted);margin:0;margin-right:auto}
-.idol-expand{color:var(--accent);background:none;border:0;padding:5px 2px;font:inherit;font-size:.78rem;font-weight:750;cursor:pointer;white-space:nowrap}
-.idol-expand span{font-size:1.03em;margin-left:3px}
+.idol-expand{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;color:var(--accent);background:none;border:0;padding:0 10px;font:inherit;font-size:.78rem;line-height:1.2;font-weight:750;cursor:pointer;white-space:nowrap}
+.idol-expand[hidden]{display:none}
+.idol-expand span{position:relative;display:block;flex:0 0 14px;width:14px;height:14px;font-size:0;line-height:0}
+.idol-expand span::before{left:3px}
+.idol-expand[aria-expanded=true] span::before{transform:translateY(-30%) rotate(225deg)}
 .idol-credits{font-size:.67rem;color:var(--muted);text-decoration:none}
 .idol-credits:hover{text-decoration:underline}
 .idol-empty{grid-column:1/-1;color:var(--muted);font-size:.85rem;margin:12px 0}
@@ -439,7 +445,7 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   .idol-avatar{width:42px;height:42px}
   .idol-list.is-expanded{max-height:360px}
 }
-@media(max-width:360px){.idol-avatar{width:36px;height:36px}.idol-card{gap:6px}.idol-copy strong{font-size:.75rem}.idol-sort select{font-size:.72rem;max-width:130px}}
+@media(max-width:360px){.idol-avatar{width:36px;height:36px}.idol-card{gap:6px}.idol-copy strong{font-size:.75rem}.idol-sort select{font-size:.72rem;max-width:145px}}
 
 /* CineZero: cinematic projector light + restrained gold sheen.
    Inspired by Auroral's layered gradients and Magic UI's shimmer concept;
