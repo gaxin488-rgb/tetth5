@@ -193,7 +193,9 @@ class Safety(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
     def test_real_mp3_resume_after_rate_limit(self):
         path = self.base / "test.mp3"
-        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=440:duration=19",str(path)],check=True)
+        # 19s sits exactly on 2 * 8s + 3s overlap; encoder padding varies by FFmpeg.
+        # Use three unambiguous chunks (8 + 8 + 6) on both Linux and Windows.
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=440:duration=22",str(path)],check=True)
         data = path.read_bytes()
         files = [mp3("a",data)]
         store = {}
