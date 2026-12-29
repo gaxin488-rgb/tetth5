@@ -237,6 +237,21 @@ def filter_chunk_segments(
     return kept, cur_prev, cur_rep, cur_last_st
 
 
+def retry_delay(header):
+    from email.utils import parsedate_to_datetime
+    try:
+        value = float(header)
+        if math.isfinite(value) and value >= 0:
+            return value
+    except (TypeError, ValueError):
+        if header:
+            try:
+                return max(0, parsedate_to_datetime(header).timestamp() - time.time())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return 45.0
+
+
 class RateLimitRestError(RuntimeError):
     pass
 
@@ -572,6 +587,8 @@ class GroqPool:
         cooldown_waits = 0
         while error_attempts < 12 and cooldown_waits < 80:
             now = time.time()
+            if now >= getattr(self, "deadline", math.inf):
+                raise RateLimitRestError("Batch deadline; resume verified chunks next run")
             chosen = None
             for _ in range(len(self.slots)):
                 slot = self.slots[self.idx % len(self.slots)]
@@ -589,7 +606,7 @@ class GroqPool:
                     local_segs = self._transcribe_local(mp3_path, prof=prof)
                     if local_segs is not None:
                         return local_segs
-                if wait > MAX_GROQ_WAIT_SEC:
+                if wait > MAX_GROQ_WAIT_SEC or now + wait >= getattr(self, "deadline", math.inf):
                     raise RateLimitRestError(
                         f"All Groq large-v3 slots in long cooldown ({wait:.0f}s > {MAX_GROQ_WAIT_SEC:.0f}s)"
                     )
@@ -617,7 +634,7 @@ class GroqPool:
                     payload = resp.json()
                     return payload["segments"]
                 if resp.status_code == 429:
-                    retry_after = float(resp.headers.get("retry-after") or 45)
+                    retry_after = retry_delay(resp.headers.get("retry-after"))
                     self.cooldown[chosen] = time.time() + max(retry_after, 30.0)
                     print(f"    [429] {model} -> cooldown {retry_after:.0f}s", flush=True)
                     continue
@@ -868,6 +885,10 @@ def run_discover(
     should_run = bool(force or only or count >= min_batch or age >= max_wait_hours)
     reason = "ready" if should_run else "waiting"
     max_shards = max(1, min(20, int(os.environ.get("MAX_SHARDS", "2") or "2")))
+    # HLS runners share a quota. One shard sees all Retry-After deadlines
+    # rather than having a second runner compete for the same remaining audio.
+    if DRIVE_ROOT_ID == HLS_ROOT:
+        max_shards = 1
     shard_total = min(max_shards, max(2, (count + 4) // 5)) if count >= 4 else 1
     print(f"[DISCOVER] {count} unique MP3, {reason}, rerun={rerun}, shards={shard_total}", flush=True)
     if out_targets_file and should_run:
@@ -890,6 +911,53 @@ def old_starts(meta):
     if not starts:
         raise ValueError("Cannot validate previous Japanese SRT")
     return starts
+
+
+def recovery_intervals(rows, duration):
+    """Intervals not covered by previous cues that trigger the coverage guards."""
+    if not rows:
+        return []
+    gaps = []
+    last_start = last_end = 0.0
+    for start, end, _ in rows:
+        if start - last_start > 1200 and start > last_end:
+            gaps.append((last_end, start))
+        last_start, last_end = start, max(end, last_end)
+    if duration >= 1200 and last_end < duration - max(600, duration * 0.2):
+        gaps.append((last_end, duration))
+    return gaps
+
+
+def recover_coverage(rows, duration, prof, cache, recognize):
+    # Do not repeat failed ten-minute requests. Short windows isolate quiet
+    # dialogue from long music/noise sections. Never add synthetic filler.
+    extra = []
+    for left, right in recovery_intervals(rows, duration):
+        print(f"[RECOVER] retry uncovered audio {left:.3f}..{right:.3f}", flush=True)
+        pos = left
+        while pos < right:
+            stop = min(pos + 90.0, right)
+            if right - stop < 12.0:
+                stop = right
+            offset = max(left, pos - 2.0)
+            length = min(right, stop + 2.0) - offset
+            tag = f"gap-v1-{round(offset*1000)}-{round(length*1000)}"
+            raw = cache.transcribe(tag, lambda: recognize(offset, length))
+            kept, *_ = filter_chunk_segments(raw, offset, length, duration, prof)
+            for start, end, text in kept:
+                if not (pos <= start < stop):
+                    continue
+                if extra and (start < extra[-1][1] or
+                              (text == extra[-1][2] and start - extra[-1][1] < 1)):
+                    continue
+                end = min(right, end)
+                if end - start >= 0.2:
+                    extra.append((start, end, text))
+            pos = stop
+    if extra:
+        print(f"[RECOVER] {len(extra)} additional ASR cues; rechecking coverage", flush=True)
+        return sorted(rows + extra, key=lambda item: item[0])
+    return rows
 
 
 def validate_cues(rows, duration, baselines):
@@ -1040,6 +1108,12 @@ def transcribe_movie(pool: GroqPool, target: dict):
                 break
             offset += CHUNK_SEC
 
+        if DRIVE_ROOT_ID == HLS_ROOT and recovery_intervals(all_segs, duration):
+            def recognize_gap(start, length):
+                gap = tmp_dir / "gap.mp3"
+                _extract_chunk(gap, start, length, BOOST_FALLBACK_AF)
+                return pool.transcribe_chunk(gap, prof=prof)
+            all_segs = recover_coverage(all_segs, duration, prof, cache, recognize_gap)
         payload = validate_cues(all_segs, duration, baselines)
         # Content-addressed repository mirror: no cross-store reuse by catalogue code.
         bucket = Path("drive2" if DRIVE_ROOT_ID == HLS_ROOT else ".")
@@ -1136,6 +1210,7 @@ def main():
     done_count = 0
     run_started = time.time()
     max_run_sec = 320 * 60  # Exit cleanly before GitHub's 350m job timeout
+    pool.deadline = run_started + max_run_sec
     failures = 0
     for target in targets:
         code = target["code"]
