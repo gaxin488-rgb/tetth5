@@ -1,7 +1,7 @@
 name: Rerun 01-06 Clean SRT (Groq)
 
 on:
-  # Controlled exclusively by VPS tetth5-dispatch.timer (hourly check + 1h 429 rest)
+  # Manual, explicit codes only; respects the shared ASR cooldown.
   workflow_dispatch:
     inputs:
       only_codes:
@@ -20,6 +20,9 @@ concurrency:
 permissions:
   contents: write
   actions: read
+
+env:
+  ASR_QUOTA_FILE: /tmp/asr-quota-v1.json
 
 jobs:
   discover:
@@ -42,6 +45,13 @@ jobs:
       - name: Install Python dependencies
         run: pip install -q requests google-auth
 
+      - name: Restore shared ASR cooldown
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-lookup
+          restore-keys: asr-rest-v1-
+
       - name: Queue Rerun 01-06 dirty SRTs (skip new missing MP3s)
         id: scan
         env:
@@ -49,11 +59,17 @@ jobs:
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
           RERUN_ONLY: "true"
-          MAX_SHARDS: "2"
           MAX_RERUN_PER_RUN: ${{ github.event.inputs.max_rerun || '120' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python scripts/groq_drive_transcribe.py --discover --force --targets-file /tmp/pending_targets.json
+
+      - name: Save quota deadlines (no audio or credentials)
+        if: always() && steps.scan.outputs.quota_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
 
       - name: Upload discovered Rerun 01-06 targets
         if: steps.scan.outputs.should_run == 'true'
@@ -69,7 +85,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
     steps:
@@ -93,6 +109,13 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install -q requests google-auth
 
+      - name: Restore shared ASR cooldown
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-lookup
+          restore-keys: asr-rest-v1-
+
       - name: Run Groq large-v3 clean rerun (Rerun 01-06, shard ${{ matrix.shard }})
         env:
           GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
@@ -108,7 +131,15 @@ jobs:
           MAX_GROQ_WAIT_SEC: "180"
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
+        id: asr
         run: python scripts/groq_drive_transcribe.py
+
+      - name: Save quota deadlines (no audio or credentials)
+        if: always() && steps.asr.outputs.quota_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
 
       - name: Upload cleaned SRTs and rerun_done markers
         uses: actions/upload-artifact@v4

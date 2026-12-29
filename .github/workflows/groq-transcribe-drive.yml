@@ -2,7 +2,7 @@ name: Transcribe Drive MP3 to JA SRT (Groq)
 
 on:
   schedule:
-    # Backup scan every 4 hours (VPS timer handles hourly checks + 3h rate-limit rest)
+    # Backup scan every 4 hours; shared cooldown is enforced before scanning.
     - cron: "30 */4 * * *"
   workflow_dispatch:
     inputs:
@@ -28,6 +28,9 @@ permissions:
   contents: write
   actions: read
 
+env:
+  ASR_QUOTA_FILE: /tmp/asr-quota-v1.json
+
 jobs:
   discover:
     runs-on: ubuntu-latest
@@ -49,13 +52,19 @@ jobs:
       - name: Install Python dependencies
         run: pip install -q requests google-auth
 
+      - name: Restore shared ASR cooldown
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-lookup
+          restore-keys: asr-rest-v1-
+
       - name: Scan Google Drive 2ten.dpdns.org for pending MP3s
         id: scan
         env:
           DRIVE_SERVICE_JSON: ${{ secrets.DRIVE_SERVICE_JSON }}
           GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
           ONLY_CODES: ${{ github.event.inputs.only_codes }}
-          MAX_SHARDS: "2"
           MAX_RERUN_PER_RUN: "120"
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -64,6 +73,13 @@ jobs:
             FORCE_FLAG="--force"
           fi
           python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 10 --max-wait-hours 12 --targets-file /tmp/pending_targets.json
+
+      - name: Save quota deadlines (no audio or credentials)
+        if: always() && steps.scan.outputs.quota_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
 
       - name: Upload discovered batch targets
         if: steps.scan.outputs.should_run == 'true'
@@ -79,7 +95,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         shard: ${{ fromJson(needs.discover.outputs.shard_matrix) }}
     steps:
@@ -105,13 +121,22 @@ jobs:
           key: hf-whisper-${{ github.event.inputs.fallback_model || 'none' }}-v1
 
       - name: Install dependencies
+        env:
+          FALLBACK_MODEL: ${{ github.event.inputs.fallback_model || 'none' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
           pip install -q requests google-auth
-          if [ "${{ github.event.inputs.fallback_model || 'none' }}" != "none" ]; then
+          if [ "$FALLBACK_MODEL" != "none" ]; then
             pip install -q faster-whisper
           fi
+
+      - name: Restore shared ASR cooldown
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-lookup
+          restore-keys: asr-rest-v1-
 
       - name: Run Groq large-v3 Whisper transcription for Drive folders (shard ${{ matrix.shard }})
         env:
@@ -128,7 +153,15 @@ jobs:
           MAX_GROQ_WAIT_SEC: "180"
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ needs.discover.outputs.shard_total }}
+        id: asr
         run: python scripts/groq_drive_transcribe.py
+
+      - name: Save quota deadlines (no audio or credentials)
+        if: always() && steps.asr.outputs.quota_changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
 
       - name: Upload generated SRTs as artifact
         uses: actions/upload-artifact@v4

@@ -1,0 +1,87 @@
+name: Check ASR safety
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/groq_drive_transcribe.py'
+      - 'scripts/test_groq*.py'
+      - 'tests/test_groq*.py'
+      - '.github/workflows/groq-transcribe-*.yml'
+      - '.github/workflows/rerun-clean-2-6.yml'
+      - '.github/workflows/asr-safety.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          pip install -q requests google-auth
+      - name: Test limits, checkpoints, resumption and SRT validation offline
+        run: |
+          python -m unittest discover -s scripts -p 'test_groq*.py'
+          python -m unittest discover -s tests -p 'test_groq*.py'
+      - name: Simulate long cooldown in an isolated test cache
+        id: simulated
+        env:
+          ASR_QUOTA_FILE: /tmp/asr-test.json
+        run: |
+          python - <<'PY'
+          from scripts import groq_drive_transcribe as g
+          from unittest.mock import Mock
+          try:
+              g.WaitBudget("groq").pause(Mock(headers={"Retry-After": "3600"}))
+          except g.RateLimitRestError:
+              assert g.quota_state()["groq"] > g.time.time() + 3500
+          else:
+              raise AssertionError("Long cooldown did not defer")
+          PY
+      - uses: actions/cache/save@v4
+        if: steps.simulated.outputs.quota_changed == 'true'
+        with:
+          path: /tmp/asr-test.json
+          key: asr-test-${{ github.run_id }}-${{ github.run_attempt }}-saved
+  resume:
+    needs: offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q requests google-auth
+      - uses: actions/cache/restore@v4
+        with:
+          path: /tmp/asr-test.json
+          key: asr-test-${{ github.run_id }}-${{ github.run_attempt }}-lookup
+          restore-keys: asr-test-${{ github.run_id }}-${{ github.run_attempt }}-
+      - name: Confirm forced discovery stops before any provider call
+        env:
+          ASR_QUOTA_FILE: /tmp/asr-test.json
+        run: |
+          python - <<'PY'
+          from scripts import groq_drive_transcribe as g
+          from unittest.mock import patch
+          import os
+          assert g.quota_state()["groq"] > g.time.time()
+          with patch.object(g, "run_discover", side_effect=AssertionError), \
+               patch.object(g.sys, "argv", ["asr", "--discover", "--force"]), \
+               patch.object(g, "write_gh_outputs") as output:
+              os.environ.pop("GITHUB_STEP_SUMMARY", None)
+              g.main()
+              assert output.call_args.args[0]["reason"] == "rate_limit_rest"
+          PY

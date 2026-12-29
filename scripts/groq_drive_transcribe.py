@@ -237,7 +237,7 @@ def filter_chunk_segments(
     return kept, cur_prev, cur_rep, cur_last_st
 
 
-def retry_delay(header):
+def retry_delay(header, default=45.0):
     from email.utils import parsedate_to_datetime
     try:
         value = float(header)
@@ -249,11 +249,117 @@ def retry_delay(header):
                 return max(0, parsedate_to_datetime(header).timestamp() - time.time())
             except (TypeError, ValueError, OverflowError):
                 pass
-    return 45.0
+    return default
 
 
 class RateLimitRestError(RuntimeError):
-    pass
+    """Stop before a partial result can be treated as a finished subtitle."""
+
+
+class BackendRejected(RuntimeError):
+    """Permanent credentials/configuration errors must not trigger more requests."""
+
+
+def drive_scope():
+    return "drive2" if DRIVE_ROOT_ID == HLS_ROOT else "drive1"
+
+
+def quota_path():
+    # The three serialized workflows restore the same small timestamp-only cache.
+    raw = os.getenv("ASR_QUOTA_FILE")
+    return Path(raw) if raw else None
+
+
+def quota_state():
+    path = quota_path()
+    if not path or not path.is_file():
+        return {}
+    state = json.loads(path.read_bytes())
+    if not isinstance(state, dict) or any(
+        k not in ("groq", "drive1", "drive2") or type(v) is not int or v < 0
+        for k, v in state.items()
+    ):
+        raise ValueError("Invalid quota checkpoint; refusing automatic retry")
+    return state
+
+
+def save_limit(scope, until):
+    path = quota_path()
+    if not path:
+        return
+    state = quota_state()
+    if state.get(scope, 0) >= until:
+        return
+    state[scope] = until
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(encode(state))
+    tmp.replace(path)
+    write_gh_outputs({"quota_changed": "true"})
+
+
+def limit_message(scope, until):
+    stamp = datetime.fromtimestamp(until, timezone.utc).isoformat()
+    return f"{scope}: retry no earlier than {stamp}"
+
+
+def check_quota():
+    state = quota_state()
+    scope = max(("groq", drive_scope()), key=lambda k: state.get(k, 0))
+    if state.get(scope, 0) > time.time():
+        raise RateLimitRestError(limit_message(scope, state[scope]))
+
+
+def report_pause(reason):
+    print(f"[RATE_LIMIT_REST] {reason}", flush=True)
+    summary = os.getenv("GITHUB_STEP_SUMMARY")
+    if summary:
+        print(f"::warning::ASR deferred: {reason}", flush=True)
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(f"\n**ASR deferred** — {reason}. Verified chunks retained; "
+                    "unfinished movies remain pending.\n")
+
+
+class WaitBudget:
+    def __init__(self, scope):
+        self.scope = scope
+        self.spent = self.attempts = 0
+
+    def pause(self, response, deadline=math.inf, local=None):
+        # Never shorten Retry-After or keep trying other keys on the same quota.
+        raw = response.headers.get("Retry-After") or response.headers.get("retry-after")
+        delay = retry_delay(raw, default=45 * 2 ** self.attempts)
+        delay = max(30 if self.scope == "groq" else 1, math.ceil(delay)) + 1
+        now = time.time()
+        until = math.ceil(now + delay)
+        if local is not None and delay > COOLDOWN_FALLBACK_SEC:
+            local(until)
+            return
+        if self.attempts >= 3 or self.spent + delay > MAX_GROQ_WAIT_SEC or until >= deadline:
+            save_limit(self.scope, until)
+            raise RateLimitRestError(limit_message(self.scope, until))
+        self.spent += delay
+        self.attempts += 1
+        print(f"[WAIT] {self.scope} quota: {delay}s (total {self.spent}s)", flush=True)
+        time.sleep(delay)
+
+
+def drive_request(send, url, **kwargs):
+    # Retry the same request, including the pre-generated upload ID and body.
+    budget = WaitBudget(drive_scope())
+    while True:
+        response = send(url, **kwargs)
+        if response.status_code == 403:
+            try:
+                errors = response.json()["error"]["errors"]
+                reasons = {e["reason"] for e in errors}
+            except (KeyError, TypeError, ValueError):
+                reasons = set()
+            if not reasons.intersection({"userRateLimitExceeded", "rateLimitExceeded"}):
+                return response
+        elif response.status_code != 429:
+            return response
+        response.close()
+        budget.pause(response)
 
 
 def fmt_ts(sec: float) -> str:
@@ -280,7 +386,7 @@ def get_drive_upload_token() -> str | None:
     if _OAUTH_CACHE["token"] and now < _OAUTH_CACHE["expires_at"] - 60:
         return _OAUTH_CACHE["token"]
     info = json.loads(raw)
-    r = requests.post(
+    r = drive_request(requests.post,
         info.get("token_uri") or "https://oauth2.googleapis.com/token",
         data={
             "client_id": info["client_id"],
@@ -333,7 +439,7 @@ def auth():
 
 
 def checked_bytes(meta: dict) -> bytes:
-    r = requests.get(f"{API}/{meta['id']}", headers=auth(),
+    r = drive_request(requests.get, f"{API}/{meta['id']}", headers=auth(),
                      params={"alt": "media", "supportsAllDrives": "true"}, timeout=90)
     r.raise_for_status()
     if len(r.content) != int(meta["size"]) or sha(r.content) != meta["sha256Checksum"]:
@@ -342,7 +448,7 @@ def checked_bytes(meta: dict) -> bytes:
 
 
 def verify_file(fid: str, parent: str, name: str, data: bytes) -> dict:
-    r = requests.get(f"{API}/{fid}", headers=auth(),
+    r = drive_request(requests.get, f"{API}/{fid}", headers=auth(),
                      params={"fields": FILE_FIELDS, "supportsAllDrives": "true"}, timeout=30)
     r.raise_for_status()
     meta = r.json()
@@ -355,7 +461,7 @@ def verify_file(fid: str, parent: str, name: str, data: bytes) -> dict:
 
 def create_verified(parent: str, name: str, data: bytes, mime: str) -> dict:
     # One pre-generated ID for all attempts: a lost response must not create a second copy.
-    r = requests.get(API + "/generateIds", headers=auth(), params={"count": 1}, timeout=30)
+    r = drive_request(requests.get, API + "/generateIds", headers=auth(), params={"count": 1}, timeout=30)
     r.raise_for_status()
     fid = r.json()["ids"][0]
     boundary = "groq-" + uuid.uuid4().hex
@@ -365,7 +471,7 @@ def create_verified(parent: str, name: str, data: bytes, mime: str) -> dict:
             + data + f"\r\n--{boundary}--\r\n".encode())
     for attempt in range(5):
         try:
-            r = requests.post("https://www.googleapis.com/upload/drive/v3/files",
+            r = drive_request(requests.post, "https://www.googleapis.com/upload/drive/v3/files",
                               headers={**auth(), "Content-Type": f"multipart/related; boundary={boundary}"},
                               params={"uploadType": "multipart", "supportsAllDrives": "true", "fields": "id"},
                               data=body, timeout=90)
@@ -375,7 +481,7 @@ def create_verified(parent: str, name: str, data: bytes, mime: str) -> dict:
             return verify_file(fid, parent, name, data)
         except requests.RequestException as exc:
             status = exc.response.status_code if exc.response is not None else 0
-            if attempt == 4 or (status and status < 500 and status not in (403, 404, 408, 429)):
+            if attempt == 4 or (status and status < 500 and status not in (404, 408)):
                 raise
             time.sleep(2 ** attempt)
     raise RuntimeError("Unverified Drive upload")
@@ -466,13 +572,18 @@ def load_groq_keys() -> list[str]:
 class GroqPool:
     def __init__(self, keys: list[str], fallback_model: str = ""):
         self.slots = [(k, m) for m in MODELS for k in keys]
-        self.cooldown: dict[tuple[str, str], float] = {}
+        self.local_until = 0
         self.idx = 0
         self.fallback_model = (fallback_model or "").strip()
         if self.fallback_model.lower() in ("none", "off", "false", "0"):
             self.fallback_model = ""
         self._local_model = None
         self._local_failed = False
+
+    def enable_local(self, until):
+        self.local_until = until
+        save_limit("groq", until)
+        print("[FALLBACK]", limit_message("groq", until), flush=True)
 
     def _get_local_model(self):
         if self._local_model is None and not self._local_failed:
@@ -584,38 +695,18 @@ class GroqPool:
             raise RuntimeError("No GROQ_API_KEYS and no local faster-whisper fallback available")
 
         error_attempts = 0
-        cooldown_waits = 0
-        while error_attempts < 12 and cooldown_waits < 80:
-            now = time.time()
-            if now >= getattr(self, "deadline", math.inf):
+        budget = WaitBudget("groq")
+        deadline = getattr(self, "deadline", math.inf)
+        while error_attempts < 12:
+            if time.time() >= deadline:
                 raise RateLimitRestError("Batch deadline; resume verified chunks next run")
-            chosen = None
-            for _ in range(len(self.slots)):
-                slot = self.slots[self.idx % len(self.slots)]
-                self.idx += 1
-                if self.cooldown.get(slot, 0) <= now:
-                    chosen = slot
-                    break
-            if chosen is None:
-                wait = max(1.0, min(self.cooldown.values()) - now + 1.0)
-                if wait > COOLDOWN_FALLBACK_SEC and self.fallback_model and not self._local_failed:
-                    print(
-                        f"    [FALLBACK] All Groq slots cooling down ({wait:.0f}s), using local '{self.fallback_model}'...",
-                        flush=True,
-                    )
-                    local_segs = self._transcribe_local(mp3_path, prof=prof)
-                    if local_segs is not None:
-                        return local_segs
-                if wait > MAX_GROQ_WAIT_SEC or now + wait >= getattr(self, "deadline", math.inf):
-                    raise RateLimitRestError(
-                        f"All Groq large-v3 slots in long cooldown ({wait:.0f}s > {MAX_GROQ_WAIT_SEC:.0f}s)"
-                    )
-                cooldown_waits += 1
-                print(f"    [WAIT] All Groq slots cooling down, sleeping {wait:.0f}s...", flush=True)
-                time.sleep(min(wait, 65.0))
-                continue
-
-            key, model = chosen
+            if self.local_until > time.time():
+                local_segs = self._transcribe_local(mp3_path, prof=prof)
+                if local_segs is not None:
+                    return local_segs
+                raise RateLimitRestError(limit_message("groq", self.local_until))
+            key, model = self.slots[self.idx % len(self.slots)]
+            self.idx += 1
             try:
                 with mp3_path.open("rb") as f:
                     resp = requests.post(
@@ -634,20 +725,19 @@ class GroqPool:
                     payload = resp.json()
                     return payload["segments"]
                 if resp.status_code == 429:
-                    retry_after = retry_delay(resp.headers.get("retry-after"))
-                    self.cooldown[chosen] = time.time() + max(retry_after, 30.0)
-                    print(f"    [429] {model} -> cooldown {retry_after:.0f}s", flush=True)
+                    fallback = self.enable_local if self.fallback_model and not self._local_failed else None
+                    budget.pause(resp, deadline, fallback)
                     continue
-                if resp.status_code in (400, 401, 403):
-                    self.cooldown[chosen] = time.time() + 3600
-                    print(f"    [{resp.status_code}] {model}: request rejected", flush=True)
-                    continue
+                if resp.status_code in (401, 403):
+                    raise BackendRejected(f"Groq credentials rejected (HTTP {resp.status_code})")
+                if resp.status_code == 400:
+                    raise ValueError("Invalid Groq audio request (HTTP 400)")
                 error_attempts += 1
                 print(f"    [HTTP {resp.status_code}] retry {error_attempts}", flush=True)
                 time.sleep(min(5 * error_attempts, 30))
-            except Exception as e:
+            except (requests.RequestException, KeyError) as e:
                 error_attempts += 1
-                print(f"    [ERR] retry {error_attempts}: {e}", flush=True)
+                print(f"    [ERR] retry {error_attempts}: {type(e).__name__}", flush=True)
                 time.sleep(min(5 * error_attempts, 30))
 
         local_segs = self._transcribe_local(mp3_path, prof=prof)
@@ -657,7 +747,7 @@ class GroqPool:
 
 
 def download_drive_file(token: str, file_id: str, dest: Path):
-    with requests.get(
+    with drive_request(requests.get,
         f"https://www.googleapis.com/drive/v3/files/{file_id}",
         headers={"Authorization": f"Bearer {token}"},
         params={"alt": "media", "supportsAllDrives": "true"},
@@ -695,7 +785,7 @@ def drive_list_all(token: str, q: str, fields: str) -> list[dict]:
         }
         if pt:
             params["pageToken"] = pt
-        r = requests.get(
+        r = drive_request(requests.get,
             "https://www.googleapis.com/drive/v3/files",
             headers={"Authorization": f"Bearer {token}"},
             params=params,
@@ -884,12 +974,8 @@ def run_discover(
     age = (datetime.now(timezone.utc) - pending_list[0]["oldest_ts"]).total_seconds()/3600
     should_run = bool(force or only or count >= min_batch or age >= max_wait_hours)
     reason = "ready" if should_run else "waiting"
-    max_shards = max(1, min(20, int(os.environ.get("MAX_SHARDS", "2") or "2")))
-    # HLS runners share a quota. One shard sees all Retry-After deadlines
-    # rather than having a second runner compete for the same remaining audio.
-    if DRIVE_ROOT_ID == HLS_ROOT:
-        max_shards = 1
-    shard_total = min(max_shards, max(2, (count + 4) // 5)) if count >= 4 else 1
+    # All workflows share the provider quota, including manual and legacy runs.
+    shard_total = 1
     print(f"[DISCOVER] {count} unique MP3, {reason}, rerun={rerun}, shards={shard_total}", flush=True)
     if out_targets_file and should_run:
         out_targets_file.parent.mkdir(parents=True, exist_ok=True)
@@ -1171,14 +1257,21 @@ def main():
 
     only_raw = os.environ.get("ONLY_CODES", "").strip()
     if args.discover:
-        run_discover(
-            min_batch=args.min_batch,
-            max_wait_hours=args.max_wait_hours,
-            force=args.force,
-            dry_run=args.dry_run,
-            only_codes_raw=only_raw,
-            out_targets_file=args.targets_file,
-        )
+        try:
+            if not args.dry_run:
+                check_quota()
+            run_discover(
+                min_batch=args.min_batch,
+                max_wait_hours=args.max_wait_hours,
+                force=args.force,
+                dry_run=args.dry_run,
+                only_codes_raw=only_raw,
+                out_targets_file=args.targets_file,
+            )
+        except RateLimitRestError as exc:
+            report_pause(exc)
+            write_gh_outputs({"should_run": "false", "reason": "rate_limit_rest",
+                              "shard_matrix": "[0]", "shard_total": "1"})
         return
 
     if not args.targets_file or not args.targets_file.is_file():
@@ -1195,6 +1288,13 @@ def main():
         print(f"Pending total: {len(rows)} | Shard {shard_index+1}/{shard_total}: 0 movies to process.", flush=True)
         return
 
+    # Re-check on GitHub "rerun failed jobs" even if discovery was not repeated.
+    try:
+        check_quota()
+        auth()
+    except RateLimitRestError as exc:
+        report_pause(exc)
+        return
     keys = load_groq_keys()
     fallback_model = os.environ.get("LOCAL_WHISPER_MODEL", "none").strip()
     print(
@@ -1204,7 +1304,6 @@ def main():
     )
     if not keys and fallback_model.lower() in ("", "none", "off", "false", "0"):
         parser.error("No transcription backend configured")
-    auth()  # fail before spending audio quota if Drive writes are not configured
     pool = GroqPool(keys, fallback_model=fallback_model)
 
     done_count = 0
@@ -1212,22 +1311,28 @@ def main():
     max_run_sec = 320 * 60  # Exit cleanly before GitHub's 350m job timeout
     pool.deadline = run_started + max_run_sec
     failures = 0
+    deferred = False
     for target in targets:
         code = target["code"]
         if time.time() - run_started > max_run_sec:
+            deferred = True
             print(f"[TIME_GUARD] Reached {max_run_sec//60}m, stopping gracefully to commit progress.", flush=True)
             break
         try:
             if transcribe_movie(pool, target):
                 done_count += 1
         except RateLimitRestError as e:
-            print(f"[RATE_LIMIT_REST] {code}: {e}; stopping shard cleanly to rest before retrying.", flush=True)
+            deferred = True
+            report_pause(f"{code}: {e}")
             break
+        except BackendRejected as e:
+            raise SystemExit(str(e)) from None
         except Exception as e:
             failures += 1
             print(f"[FAIL] {code}: {e}", flush=True)
 
-    print(f"\nFINISHED: newly transcribed {done_count}/{len(targets)} movies.", flush=True)
+    status = "DEFERRED" if deferred else "FINISHED"
+    print(f"\n{status}: newly transcribed {done_count}/{len(targets)} movies.", flush=True)
 
     if failures:
         raise SystemExit(f"{failures} jobs failed validation or upload; not marked done")
