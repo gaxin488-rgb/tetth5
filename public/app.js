@@ -258,13 +258,71 @@
 
   const czIcon = name => '<svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ({"home":"<path d=\"m3 10 9-7 9 7v10H6a3 3 0 0 1-3-3Z\"/><path d=\"M9 20v-7h6v7\"/>","series":"<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"m8 2 4 4 4-4m-8 11 3 2-3 2z\"/>","movie":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><path d=\"M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4\"/>","heart":"<path d=\"M20.8 8.4c0 5-8.8 10-8.8 10s-8.8-5-8.8-10a4.8 4.8 0 0 1 8.8-2.5 4.8 4.8 0 0 1 8.8 2.5Z\"/>","search":"<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>","play":"<path d=\"m8 5 12 7-12 7z\" fill=\"currentColor\" stroke=\"none\"/>","right":"<path d=\"m9 5 7 7-7 7\"/>","close":"<path d=\"m6 6 12 12M18 6 6 18\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6m0-10h.01\"/>"}[name] || '') + '</svg>';
 
+  // Keep image placeholders scoped to catalogue artwork, not the video player.
+  const idolSheetLoads = new Map();
+  const imageStateSelector = '[data-cz-poster-image],[data-cz-idol-sheet]';
+  function setArtworkState(element, state) {
+    if (element) element.dataset.czState = state;
+  }
+  function finishPoster(image, failed = false) {
+    if (!image?.matches?.('[data-cz-poster-image]')) return;
+    setArtworkState(image.closest('.cz-poster-media'), !failed && image.naturalWidth > 0 ? 'ready' : 'error');
+  }
+  function hydrateArtwork(element) {
+    if (element.matches('[data-cz-poster-image]')) {
+      // Covers immediate cache hits as well as ordinary load/error events.
+      if (element.complete) finishPoster(element);
+      return;
+    }
+    const sheet = Number(element.dataset.czIdolSheet);
+    if (!Number.isInteger(sheet) || sheet < 0 || sheet >= 5) {
+      setArtworkState(element, 'error');
+      return;
+    }
+    let entry = idolSheetLoads.get(sheet);
+    if (entry) {
+      if (entry.state === 'loading') entry.waiting.add(element);
+      else setArtworkState(element, entry.state);
+      return;
+    }
+    entry = {state:'loading', waiting:new Set([element])};
+    idolSheetLoads.set(sheet, entry);
+    const image = new Image();
+    entry.image = image;
+    const settle = state => {
+      if (entry.state !== 'loading') return;
+      entry.state = state;
+      for (const node of entry.waiting) if (node.isConnected) setArtworkState(node, state);
+      entry.waiting.clear();
+      image.onload = image.onerror = null;
+      entry.image = null;
+    };
+    image.onload = () => settle(image.naturalWidth > 0 ? 'ready' : 'error');
+    image.onerror = () => settle('error');
+    image.src = './assets/idol/faces-' + sheet + '.webp';
+    if (image.complete && image.naturalWidth > 0) settle('ready');
+  }
+  function scanArtwork(node) {
+    if (node.nodeType !== 1) return;
+    if (node.matches(imageStateSelector)) hydrateArtwork(node);
+    node.querySelectorAll(imageStateSelector).forEach(hydrateArtwork);
+  }
+  // One delegated listener + observer for all route/filter redraws. No polling.
+  app.addEventListener('load', event => finishPoster(event.target), true);
+  app.addEventListener('error', event => finishPoster(event.target, true), true);
+  const artworkObserver = new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) scanArtwork(node);
+  });
+  artworkObserver.observe(app, {childList:true, subtree:true});
+  scanArtwork(app);
+
   function card(m, index = 0) {
     // Cap the stagger so large catalogues never wait for an entire grid.
     const enter = index < 12 ? ` data-cz-enter style="--cz-card-order:${index}"` : '';
     const saved = isFavorite(m.slug);
     return `<article class="movie-card cinema-card"${enter}>
       <div class="poster-wrap">
-        <a href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}"><img src="${esc(m.poster_url)}" alt="" loading="lazy" decoding="async" fetchpriority="low"><span class="poster-play" aria-hidden="true">${czIcon("play")}</span></a>
+        <a class="cz-poster-media" data-cz-state="${m.poster_url ? 'loading' : 'error'}" href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}">${m.poster_url ? `<img data-cz-poster-image src="${esc(m.poster_url)}" alt="" width="300" height="450" loading="lazy" decoding="async" fetchpriority="low">` : ''}<span class="cz-poster-placeholder" aria-hidden="true">Chưa có ảnh</span><span class="poster-play" aria-hidden="true">${czIcon("play")}</span></a>
         <span class="quality">${esc([m.age_rating === 'R18' ? 'R18' : '', m.quality || typeLabel(m)].filter(Boolean).join(' · '))}</span>
         <button class="favorite-button ${saved ? 'active' : ''}" data-favorite="${esc(m.slug)}" aria-label="Lưu ${esc(m.title)}" aria-pressed="${saved}">${czIcon('heart')}</button>
       </div>
@@ -325,7 +383,7 @@
           <p>${esc(featured.description)}</p>
           <div class="hero-actions"><a class="button primary cinema-play-button" href="${watchHref(featured)}" aria-label="Xem phim"><svg class="cinema-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5 L19 12 L8 19 Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><a class="button secondary" href="${filmHref(featured)}">${czIcon("info")} Chi tiết</a></div>
         </div>
-        ${featured.poster_url ? `<a class="cinema-feature-poster" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img src="${esc(featured.poster_url)}" alt="" decoding="async"></a>` : ''}
+        ${featured.poster_url ? `<a class="cinema-feature-poster cz-poster-media" data-cz-state="loading" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img data-cz-poster-image src="${esc(featured.poster_url)}" alt="" width="300" height="450" decoding="async"><span class="cz-poster-placeholder" aria-hidden="true">Chưa có ảnh</span></a>` : ''}
       </section>` : ''}
       ${posters.length ? `<div class="cinema-poster-below">${page.items.map(card).join('')}</div>${paginationMarkup(page, n => n === 1 ? '#home' : `#home/${n}`)}` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span>${czIcon("play")}</a>`).join('')}</div></section>`:''}
@@ -440,7 +498,7 @@
       if (Array.isArray(tile) && tile.length === 3 && tile.every(Number.isInteger)
           && tile[0] >= 0 && tile[0] < 5 && tile[1] >= 0 && tile[1] < 12 && tile[2] >= 0 && tile[2] < 10) {
         const [sheet, col, row] = tile;
-        return `<span class="idol-avatar has-face" aria-hidden="true" style="--idol-image:url('./assets/idol/faces-${sheet}.webp');--idol-x:${col};--idol-y:${row}"></span>`;
+        return `<span class="idol-avatar has-face" data-cz-idol-sheet="${sheet}" data-cz-state="loading" aria-hidden="true" style="--idol-image:url('./assets/idol/faces-${sheet}.webp');--idol-x:${col};--idol-y:${row}"></span>`;
       }
       return '<span class="idol-avatar is-placeholder" aria-hidden="true">?</span>';
     };
@@ -990,5 +1048,5 @@
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !searchPanel.hidden) { closePanels(); document.querySelector('#searchToggle').focus(); } });
 
-  loadMovies().then(route).catch(error => { console.error(error); app.innerHTML='<div class="page-top"><h1>Không thể tải dữ liệu</h1><p>Thư viện chưa tải được. Hãy thử làm mới trang.</p></div>'; });
+  loadMovies().then(() => { app.removeAttribute('aria-busy'); route(); }).catch(error => { app.removeAttribute('aria-busy'); console.error(error); app.innerHTML='<div class="page-top"><h1>Không thể tải dữ liệu</h1><p>Thư viện chưa tải được. Hãy thử làm mới trang.</p></div>'; });
 })();

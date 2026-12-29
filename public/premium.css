@@ -520,3 +520,49 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
 .cinema-catalog > footer > .idol-credits{opacity:0}
 .cinema-catalog > footer:hover > .idol-credits,
 .cinema-catalog > footer > .idol-credits:focus-visible{opacity:1}
+
+/* Catalogue artwork polish: reserved dimensions, quiet load/error states, no player rules. */
+.cinema-card .poster-wrap{aspect-ratio:2/3;border-radius:12px;clip-path:inset(0 round 12px);background:#1b202a;isolation:isolate;transition:transform .22s ease}
+.cinema-card:hover .poster-wrap{transform:none}
+.cinema-card .poster-wrap img{object-fit:cover;object-position:center;transition:transform .24s ease,filter .24s ease}
+.cinema-card .poster-wrap>a:focus-visible{position:relative;inset:auto;outline:2px solid var(--accent);outline-offset:-3px}
+.cinema-card h3{min-height:2.7em}
+.poster-play{z-index:1}
+.poster-play .cz-icon{width:50px;height:50px;padding:13px;background:#edc580;color:#18130d;box-shadow:0 6px 20px #0009}
+@media(hover:hover) and (pointer:fine){
+  .cinema-card:hover .poster-wrap{transform:translateY(-2px)}
+}
+@media(hover:none){
+  .cinema-card .poster-play{opacity:1;background:none;place-items:end;padding:9px}
+  .cinema-card .poster-play .cz-icon{width:34px;height:34px;padding:9px;scale:1;background:#141418dc;color:#f5d69b;box-shadow:0 3px 10px #0006;border:1px solid #f5d69b66}
+}
+
+/* One light, finite shimmer. Loaded or failed images stop immediately. */
+@keyframes cz-artwork-shimmer{to{background-position:-150% 0}}
+.cz-poster-media{isolation:isolate;background:#1b202a}
+.idol-avatar.has-face{position:relative}
+.idol-avatar.has-face[data-cz-state="loading"]::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.cz-poster-media[data-cz-state="loading"],.idol-avatar.has-face[data-cz-state="loading"]::before,.cz-skeleton-block{
+  background-image:linear-gradient(105deg,#242a33 20%,#333c49 48%,#242a33 76%);
+  background-size:220% 100%;background-position:150% 0;background-repeat:no-repeat;
+  animation:cz-artwork-shimmer 1.3s ease-out 2;
+}
+.cz-poster-media:not([data-cz-state="ready"]) [data-cz-poster-image]{opacity:0}
+.cz-poster-media[data-cz-state="loading"] .poster-play{opacity:0}
+.cz-poster-media:is([data-cz-state="loading"],[data-cz-state="error"])::after{animation:none!important;opacity:0}
+.cz-poster-placeholder{display:none;position:absolute;inset:0;place-items:center;pointer-events:none;text-align:center;padding:5px;font-size:.72rem;color:var(--muted);font-weight:650}
+.cz-poster-media[data-cz-state="error"] .cz-poster-placeholder{display:grid}
+.idol-avatar.has-face[data-cz-state="error"]{background-image:none;background:#272b34;color:#9ca3af;font-size:1.45rem;font-weight:750}
+.idol-avatar.has-face[data-cz-state="error"]::after{content:"?"}
+.cz-catalog-loading{padding-top:clamp(26px,5vw,70px);padding-bottom:40px}
+.cz-catalog-loading p{margin:0 0 16px;font-size:.9rem;color:var(--muted)}
+.cz-catalog-loading-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(155px,100%),1fr));gap:20px 16px}
+.cz-catalog-loading-card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.cz-skeleton-poster{aspect-ratio:2/3;border-radius:12px}
+.cz-skeleton-caption{height:11px;border-radius:5px;width:78%;animation:none}
+.cz-skeleton-caption:last-child{width:45%;height:9px}
+@media(max-width:760px){.cz-catalog-loading-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}}
+@media(prefers-reduced-motion:reduce){
+  .cz-poster-media[data-cz-state="loading"],.idol-avatar.has-face[data-cz-state="loading"]::before,.cz-skeleton-block{animation:none;background-image:none;background-color:#242a33}
+  .cinema-card .poster-wrap,.cinema-card .poster-wrap img{transition:none;transform:none!important}
+}

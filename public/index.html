@@ -10,7 +10,7 @@
   <link rel="icon" href="./assets/logo.svg?v=3" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=watch2">
   <link rel="stylesheet" href="./cinema.css?v=24-v3-merged">
-  <link rel="stylesheet" href="./premium.css?v=23-idol-chevron">
+  <link rel="stylesheet" href="./premium.css?v=24-poster-skeleton">
   <link rel="stylesheet" href="./native-player.css?v=9-double-seek">
 </head>
 <body>
@@ -46,8 +46,15 @@
   </div>
 
 
-  <main id="app" tabindex="-1">
-    <div class="loading-screen"><div class="spinner"></div><p>Đang tải thư viện phim…</p></div>
+  <main id="app" tabindex="-1" aria-busy="true">
+    <section class="cinema-container cz-catalog-loading" role="status"><p>Đang tải thư viện phim…</p><div class="cz-catalog-loading-grid" aria-hidden="true">
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+      <div class="cz-catalog-loading-card"><div class="cz-skeleton-block cz-skeleton-poster"></div><div class="cz-skeleton-block cz-skeleton-caption"></div><div class="cz-skeleton-block cz-skeleton-caption"></div></div>
+    </div></section>
   </main>
 
 
@@ -55,7 +62,7 @@
   <script src="./data/movies-data.js?v=cinema4"></script>
   <script src="./native-player.js?v=10-hls" defer></script>
   <script src="./data/idol-avatars.js?v=2" defer></script>
-  <script src="./app.js?v=cinema48-idol-more" defer></script>
+  <script src="./app.js?v=cinema49-artwork-state" defer></script>
   <script src="./popcat-cursor.js?v=13" defer></script>
 </body>
 </html>
