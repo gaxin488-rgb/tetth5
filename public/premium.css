@@ -509,3 +509,8 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
                    radial-gradient(ellipse at 90% 62%,rgba(75,121,177,.09),transparent 55%);
   }
 }
+
+/* Keep the required image credit destination accessible without a persistent menu item. */
+.cinema-catalog > footer > .idol-credits{opacity:0}
+.cinema-catalog > footer:hover > .idol-credits,
+.cinema-catalog > footer > .idol-credits:focus-visible{opacity:1}
