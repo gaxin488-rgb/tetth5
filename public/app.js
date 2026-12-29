@@ -438,7 +438,7 @@
       const index = window.CINEZERO_IDOL_AVATARS;
       const tile = index && Object.hasOwn(index, id) ? index[id] : null;
       if (Array.isArray(tile) && tile.length === 3 && tile.every(Number.isInteger)
-          && tile[0] >= 0 && tile[0] < 4 && tile[1] >= 0 && tile[1] < 12 && tile[2] >= 0 && tile[2] < 10) {
+          && tile[0] >= 0 && tile[0] < 5 && tile[1] >= 0 && tile[1] < 12 && tile[2] >= 0 && tile[2] < 10) {
         const [sheet, col, row] = tile;
         return `<span class="idol-avatar has-face" aria-hidden="true" style="--idol-image:url('./assets/idol/faces-${sheet}.webp');--idol-x:${col};--idol-y:${row}"></span>`;
       }
