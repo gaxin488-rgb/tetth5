@@ -152,8 +152,9 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=25-cinematic-scroll/);
+assert.match(shell,/premium\.css\?v=26-motionsites-story/);
 assert.match(shell,/cinematic-scroll\.js\?v=1/);
+assert.match(shell,/cinematic-story\.js\?v=1/);
 assert.match(shell,/id="cz-scroll-progress" aria-hidden="true" hidden/);
 assert.match(shell,/cz-catalog-loading-grid/);
 assert.match(shell,/aria-busy="true"/);
@@ -549,3 +550,11 @@ assert.match(shell,/data\/idol-avatars\.js\?v=2/);
 assert.doesNotMatch(premiumCSS,/\.cz-cursor-meteor::(?:before|after)/);
 
 await import('./test-cinematic-scroll.mjs');
+
+// Self-hosted fonts and the reversible home story are shipped in the static viewer.
+assert.match(premiumCSS,/font-family:"CZ Geist";src:url\("\.\/assets\/fonts\/Geist-Variable\.woff2"\)/);
+assert.match(premiumCSS,/font-family:"CZ Geist Serif";src:url\("\.\/assets\/fonts\/GeistSerif-Regular\.woff2"\)/);
+for (const name of ['Geist-Variable.woff2','GeistSerif-Regular.woff2']) {
+  const bytes=await readFile(new URL('../public/assets/fonts/'+name,import.meta.url));
+  assert.equal(bytes.subarray(0,4).toString(),'wOF2');
+}
