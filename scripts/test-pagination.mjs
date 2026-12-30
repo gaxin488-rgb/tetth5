@@ -3,11 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const makeNode = (value = '') => ({
-  value, hidden: false, innerHTML: '', textContent: '', listeners: {},
+  value, hidden: false, innerHTML: '', textContent: '', listeners: {}, nodeType: 1, dataset: {}, isConnected: true,
   addEventListener(name, fn) { this.listeners[name] = fn; },
+  matches() { return false; },
   querySelector() { return null; },
   querySelectorAll() { return []; },
-  focus() {}, scrollIntoView() {}, setAttribute(name, value) { this[name] = value; }
+  focus() {}, scrollIntoView() {}, setAttribute(name, value) { this[name] = value; },
+  removeAttribute(name) { delete this[name]; }
 });
 const nodes = Object.fromEntries(['app','toast','searchPanel','searchInput','searchSuggestions','searchToggle','searchClose','searchForm','catalogFind','catalogGenre','catalogSort','catalogResults','catalogCount','catalogReset','detailFavorite','idolExplorer','idolList','idolSearch','idolSort','idolExpand','idolStatus'].map(name => ['#'+name,makeNode()]));
 nodes['#catalogSort'].value = 'library';
@@ -35,13 +37,64 @@ const document = {
   querySelectorAll:()=>[],
   addEventListener(){}
 };
+// The fixture does not parse HTML into DOM nodes. Model the two browser APIs
+// and explicitly exercise the observer/image state transitions below.
+let artworkObserver;
+class MockMutationObserver {
+  constructor(callback) { this.callback = callback; artworkObserver = this; }
+  observe(target, options) { this.target = target; this.options = options; }
+}
+const artworkImages = [];
+class MockImage {
+  constructor() { this.complete = false; this.naturalWidth = 0; artworkImages.push(this); }
+  set src(value) { this.url = value; }
+  get src() { return this.url; }
+}
+nodes['#app'].setAttribute('aria-busy','true');
 const storage = new Map();
 nodes['#toast'].classList = {add(){},remove(){}};
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,clearTimeout(){},setTimeout(){return 1;},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,MutationObserver:MockMutationObserver,Image:MockImage,clearTimeout(){},setTimeout(){return 1;},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
+assert.equal(app['aria-busy'], undefined);
+assert.equal(artworkObserver.target, app);
+assert.equal(artworkObserver.options.childList, true);
+assert.equal(artworkObserver.options.subtree, true);
+
+// Check actual artwork handlers rather than bypassing the newly added observer.
+const observed = (...addedNodes) => artworkObserver.callback([{addedNodes}]);
+const artworkContainer = makeNode();
+const mockedPoster = Object.assign(makeNode(), {
+  matches: selector => selector.includes('data-cz-poster-image'),
+  closest: () => artworkContainer, complete: true, naturalWidth: 300
+});
+observed(mockedPoster);
+assert.equal(artworkContainer.dataset.czState, 'ready');
+mockedPoster.naturalWidth=0;
+app.listeners.error({target:mockedPoster});
+assert.equal(artworkContainer.dataset.czState,'error');
+mockedPoster.naturalWidth=300;
+app.listeners.load({target:mockedPoster});
+assert.equal(artworkContainer.dataset.czState,'ready');
+const sprite = sheet => Object.assign(makeNode(), {
+  matches: selector => selector.includes('data-cz-idol-sheet'),
+  dataset:{czIdolSheet:String(sheet), czState:'loading'}
+});
+const a0=sprite(0), a1=sprite(0), a2=sprite(4);
+observed(a0,a1,a2);
+assert.equal(artworkImages.length,2);
+assert.equal(artworkImages[0].src,'./assets/idol/faces-0.webp');
+artworkImages[0].naturalWidth=1152;
+artworkImages[0].onload();
+assert.deepEqual([a0.dataset.czState,a1.dataset.czState],['ready','ready']);
+artworkImages[1].onerror();
+assert.equal(a2.dataset.czState,'error');
+const a3=sprite(0);
+observed(a3);
+assert.equal(artworkImages.length,2);
+assert.equal(a3.dataset.czState,'ready');
 const count = html => (html.match(/class="movie-card cinema-card"/g)||[]).length;
 function go(hash){location.hash=hash;listeners.hashchange();}
 assert.equal(count(app.innerHTML),24);
@@ -99,7 +152,9 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=22-idol-placeholder/);
+assert.match(shell,/premium\.css\?v=24-poster-skeleton/);
+assert.match(shell,/cz-catalog-loading-grid/);
+assert.match(shell,/aria-busy="true"/);
 assert.match(shell,/class="mobile-dock"/);
 go('#genres');
 assert.doesNotMatch(app.innerHTML,/cinema-filter-bar|id="catalogFind"|id="catalogGenre"|id="catalogSort"/);
@@ -334,7 +389,7 @@ window.__testSetMovies(idolNames.flatMap((name,i)=>sample.slice(0,10-i).map((m,j
 window.CINEZERO_IDOL_AVATARS={'hashimoto arina (arata arina)':[0,1,2]};
 go('#browse/movie');
 assert.equal((app.innerHTML.match(/class="idol-card"/g)||[]).length,8);
-assert.match(app.innerHTML,/idol-avatar has-face/);
+assert.match(app.innerHTML,/idol-avatar has-face[^>]*data-cz-idol-sheet="0"[^>]*data-cz-state="loading"/);
 assert.equal((app.innerHTML.match(/class="idol-avatar is-placeholder" aria-hidden="true">\?<\/span>/g)||[]).length,7);
 assert.match(app.innerHTML,/data-actor=""/);
 const idolList=nodes['#idolList'], idolExpand=nodes['#idolExpand'], idolSearch=nodes['#idolSearch'], idolSort=nodes['#idolSort'];
@@ -462,7 +517,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema48-idol-more/);
+assert.match(shell,/app\.js\?v=cinema49-artwork-state/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
