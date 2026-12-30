@@ -40,6 +40,7 @@ jobs:
       reason: ${{ steps.scan.outputs.reason }}
       shard_matrix: ${{ steps.scan.outputs.shard_matrix }}
       shard_total: ${{ steps.scan.outputs.shard_total }}
+      replay_open: ${{ steps.gate.outputs.open }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -74,6 +75,14 @@ jobs:
           fi
           python scripts/groq_drive_transcribe.py --discover $FORCE_FLAG --min-batch 5 --max-wait-hours 6 --targets-file /tmp/pending_targets.json
 
+      - name: Check one-time Drive 1 replay
+        id: gate
+        if: vars.DRIVE1_REPLAY_V3 != '' && steps.scan.outputs.reason == 'no_pending_mp3' && !github.event.inputs.only_codes
+        run: |
+          if ! test -f subtitles/ja-groq/drive1-v3/progress.json || ! jq -e '.finished == true' subtitles/ja-groq/drive1-v3/progress.json >/dev/null; then
+            echo 'open=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Save quota deadlines (no audio or credentials)
         if: always() && steps.scan.outputs.quota_changed == 'true'
         uses: actions/cache/save@v4
@@ -87,6 +96,69 @@ jobs:
         with:
           name: pending-targets
           path: /tmp/pending_targets.json
+
+  replay-drive1:
+    name: Drive 1 v3 replay (only when Drive 2 is idle)
+    needs: discover
+    if: >-
+      github.ref == 'refs/heads/main' && vars.DRIVE1_REPLAY_V3 != '' &&
+      needs.discover.outputs.replay_open == 'true' && needs.discover.outputs.reason == 'no_pending_mp3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      DRIVE1_REPLAY_V3: ${{ vars.DRIVE1_REPLAY_V3 }}
+      DRIVE2_SCAN: ${{ needs.discover.outputs.reason }}
+      TARGETS_FILE: /tmp/drive1-replay.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install replay dependencies
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          pip install -q requests google-auth
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-lookup
+          restore-keys: asr-rest-v1-
+      - name: Scan original Drive 1 library
+        id: replay
+        env:
+          REPLAY_STEP: discover
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+        run: python scripts/groq_replay_drive1.py
+      - name: "Drive 1 pending: ${{ steps.replay.outputs.count }} | first: ${{ steps.replay.outputs.first }}"
+        id: batch
+        if: steps.replay.outputs.count != ''
+        env:
+          REPLAY_STEP: transcribe
+          GDRIVE_OAUTH_JSON: ${{ secrets.GDRIVE_OAUTH_JSON }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          GROQ_API_KEYS_EXTRA: ${{ secrets.GROQ_API_KEYS_EXTRA }}
+          GROQ_API_KEYS_2: ${{ secrets.GROQ_API_KEYS_2 }}
+          GROQ_API_KEYS_3: ${{ secrets.GROQ_API_KEYS_3 }}
+        run: python scripts/groq_replay_drive1.py
+      - uses: actions/cache/save@v4
+        if: always() && (steps.replay.outputs.quota_changed == 'true' || steps.batch.outputs.quota_changed == 'true')
+        with:
+          path: ${{ env.ASR_QUOTA_FILE }}
+          key: asr-rest-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+      - name: Save only Drive 1 replay results
+        if: always() && hashFiles('subtitles/ja-groq/drive1-v3/progress.json') != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- subtitles/ja-groq/drive1-v3/
+          if ! git diff --cached --quiet; then
+            git commit -m "Drive 1: checkpoint v3 replay and verified Japanese subtitles"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
 
   transcribe:
     needs: discover

@@ -264,6 +264,10 @@ class BackendRejected(RuntimeError):
     """Permanent credentials/configuration errors must not trigger more requests."""
 
 
+class CoverageReview(ValueError):
+    """Retain verified checkpoints, but never deliver a failed subtitle."""
+
+
 def drive_scope():
     return "drive2" if DRIVE_ROOT_ID == HLS_ROOT else "drive1"
 
@@ -375,7 +379,9 @@ def fmt_ts(sec: float) -> str:
 
 
 _OAUTH_CACHE = {"token": "", "expires_at": 0.0}
-DRIVE_ROOT_ID = os.environ.get("DRIVE_ROOT_ID", "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi").strip() or "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"
+DRIVE1_ROOT = "1BM7KFeV_FiPlGG8KyYK9fOPmYGXroFxi"
+DRIVE_ROOT_ID = os.environ.get("DRIVE_ROOT_ID", "").strip() or DRIVE1_ROOT
+REPLAY_BUCKET = "drive1-v3"
 DEFAULT_MIN_BATCH = 10
 DEFAULT_MAX_WAIT_HOURS = 12.0
 RERUN_QUEUE_FILE = Path(__file__).with_name("rerun_clean_queue.json")
@@ -859,7 +865,13 @@ def legacy_plan():
     return folders, datetime.fromisoformat(queue["created_utc"].replace("Z", "+00:00"))
 
 
-def discover_targets(movie_folders, mp3s, srts, only, rerun):
+def replay_name(code, checksum):
+    return f"{code}.groq-v3-{checksum[:16]}.ja.srt"
+
+
+def discover_targets(movie_folders, mp3s, srts, only, rerun, *, replay=False):
+    if replay and (DRIVE_ROOT_ID != DRIVE1_ROOT or not rerun):
+        raise ValueError("Full replay requires Drive 1")
     # The same catalogue code is not proof of the same audio. Only identical bytes
     # may share one inference. The directory and source ID are rechecked on publish.
     tracks = {}
@@ -885,13 +897,17 @@ def discover_targets(movie_folders, mp3s, srts, only, rerun):
         if not re.fullmatch(r"[a-f0-9]{64}", checksum):
             print(f"[REVIEW] Missing Drive SHA256: {code}", flush=True)
             continue
-        if rerun and any((OUT_DIR / "rerun_done" / marker).is_file()
+        if rerun and not replay and any((OUT_DIR / "rerun_done" / marker).is_file()
                          for marker in (f"{code}.ok", f"{code}-{checksum}.ok")):
             continue
         copies.setdefault(checksum, []).append(fid)
         if not rerun and completed(existing.get(fid, []), audio, code):
             continue
-        if rerun and any(f["name"].endswith(f".groq-{checksum[:16]}.ja.srt")
+        if replay and any(f["name"].casefold() == replay_name(code, checksum).casefold()
+                          and int(f.get("size", 0)) > 0 and f.get("sha256Checksum")
+                          for f in existing.get(fid, [])):
+            continue
+        if rerun and not replay and any(f["name"].endswith(f".groq-{checksum[:16]}.ja.srt")
                          for f in existing.get(fid, [])):
             continue
         stamp = audio.get("createdTime") or audio.get("modifiedTime")
@@ -903,6 +919,37 @@ def discover_targets(movie_folders, mp3s, srts, only, rerun):
     for checksum, row in groups.items():
         row["previous_copies"] = [fid for fid in copies[checksum] if fid not in row["sources"]]
     return sorted(groups.values(), key=lambda x: (x["oldest_ts"], x["audio_sha"]))
+
+
+def scan_library(legacy, rerun, only):
+    token = get_drive_token()
+    all_folders = drive_list_all(token, "mimeType = 'application/vnd.google-apps.folder' and trashed = false", "id, name, parents")
+    by_parent = {}
+    for f in all_folders:
+        for p in f.get("parents", []):
+            by_parent.setdefault(p, []).append(f)
+    movie_folders = {}
+    visible = False
+    for af in by_parent.get(DRIVE_ROOT_ID, []):
+        if af["name"].strip().lower() != "yosuga no sora":
+            for mf in by_parent.get(af["id"], []):
+                visible = True
+                path = f"{af['name']}/{mf['name']}".strip().casefold()
+                if (rerun and legacy.get(path) not in only) or (not rerun and path in legacy):
+                    continue
+                movie_folders[mf["id"]] = mf
+    if not visible:
+        raise RuntimeError("No movie folders visible under configured Drive root; check workflow OAuth")
+    if not movie_folders:
+        return {}, [], []
+    # Drive's 'name contains' is prefix-only. Filter extensions locally, including
+    # application/octet-stream media. Exclude HLS transport segments by MIME.
+    files = drive_list_all(token, "trashed=false and mimeType != 'application/vnd.google-apps.folder' "
+                           "and mimeType != 'video/mp2t' and mimeType != 'application/json'",
+                           "id,name,parents,size,createdTime,modifiedTime,sha256Checksum")
+    mp3s = [x for x in files if x["name"].lower().endswith(".mp3") and int(x.get("size", 0)) > 0]
+    srts = [x for x in files if x["name"].lower().endswith(".srt")]
+    return movie_folders, mp3s, srts
 
 
 def run_discover(
@@ -932,33 +979,9 @@ def run_discover(
     if not dry_run and has_other_active_github_run():
         return idle("other_run_active")
 
-    token = get_drive_token()
-    all_folders = drive_list_all(token, "mimeType = 'application/vnd.google-apps.folder' and trashed = false", "id, name, parents")
-    by_parent = {}
-    for f in all_folders:
-        for p in f.get("parents", []):
-            by_parent.setdefault(p, []).append(f)
-    movie_folders = {}
-    visible = False
-    for af in by_parent.get(DRIVE_ROOT_ID, []):
-        if af["name"].strip().lower() != "yosuga no sora":
-            for mf in by_parent.get(af["id"], []):
-                visible = True
-                path = f"{af['name']}/{mf['name']}".strip().casefold()
-                if (rerun and legacy.get(path) not in only) or (not rerun and path in legacy):
-                    continue
-                movie_folders[mf["id"]] = mf
-    if not visible:
-        raise RuntimeError("No movie folders visible under configured Drive root; check workflow OAuth")
+    movie_folders, mp3s, srts = scan_library(legacy, rerun, only)
     if not movie_folders:
         return idle("no_eligible_folders")
-    # Drive's 'name contains' is prefix-only. Filter extensions locally, including
-    # application/octet-stream media. Exclude HLS transport segments by MIME.
-    files = drive_list_all(token, "trashed=false and mimeType != 'application/vnd.google-apps.folder' "
-                           "and mimeType != 'video/mp2t' and mimeType != 'application/json'",
-                           "id,name,parents,size,createdTime,modifiedTime,sha256Checksum")
-    mp3s = [x for x in files if x["name"].lower().endswith(".mp3") and int(x.get("size", 0)) > 0]
-    srts = [x for x in files if x["name"].lower().endswith(".srt")]
     if rerun:
         # Even a manual legacy selection must not reprocess Colab fixes or completed items.
         for f in srts:
@@ -996,7 +1019,7 @@ def old_starts(meta):
             h, m, s, ms = map(int, match.groups())
             starts.append(h*3600 + m*60 + s + ms/1000)
     if not starts:
-        raise ValueError("Cannot validate previous Japanese SRT")
+        raise CoverageReview("Cannot validate previous Japanese SRT")
     return starts
 
 
@@ -1074,9 +1097,11 @@ def validate_cues(rows, duration, baselines):
     return "\n".join(lines).encode("utf-8")
 
 
-def transcribe_movie(pool: GroqPool, target: dict):
+def transcribe_movie(pool: GroqPool, target: dict, *, replay=False):
     code = target["code"]
     overwrite = target["overwrite"]
+    if replay and (not overwrite or DRIVE_ROOT_ID != DRIVE1_ROOT or target["root"] != DRIVE1_ROOT):
+        raise ValueError("Wrong replay manifest")
     if overwrite and DRIVE_ROOT_ID == HLS_ROOT:
         raise ValueError("Rerun not allowed for Drive #2")
     audio_sha = target["audio_sha"]
@@ -1089,6 +1114,8 @@ def transcribe_movie(pool: GroqPool, target: dict):
         if audio["id"] != info["id"] or audio.get("sha256Checksum") != audio_sha:
             raise RuntimeError("Discovery result stale; rescan required")
         name = info["code"] + (f".groq-{audio_sha[:16]}" if overwrite else "") + ".ja.srt"
+        if replay:
+            name = replay_name(info["code"], audio_sha)
         existing = japanese(files)
         checkpoints.extend(files)
         if (not overwrite and completed(files, audio, info["code"])) or any(
@@ -1199,15 +1226,20 @@ def transcribe_movie(pool: GroqPool, target: dict):
                 break
             offset += CHUNK_SEC
 
-        if DRIVE_ROOT_ID == HLS_ROOT and recovery_intervals(all_segs, duration):
+        if (DRIVE_ROOT_ID == HLS_ROOT or replay) and recovery_intervals(all_segs, duration):
             def recognize_gap(start, length):
                 gap = tmp_dir / "gap.mp3"
                 _extract_chunk(gap, start, length, BOOST_FALLBACK_AF)
                 return pool.transcribe_chunk(gap, prof=prof)
             all_segs = recover_coverage(all_segs, duration, prof, cache, recognize_gap)
-        payload = validate_cues(all_segs, duration, baselines)
+        try:
+            payload = validate_cues(all_segs, duration, baselines)
+        except ValueError as exc:
+            raise CoverageReview(str(exc)) from exc
         # Content-addressed repository mirror: no cross-store reuse by catalogue code.
         bucket = Path("drive2" if DRIVE_ROOT_ID == HLS_ROOT else ".")
+        if replay:
+            bucket = Path(REPLAY_BUCKET)
         receipts = []
         # Keep the checkpoint owner pending until all other deliveries have succeeded.
         for fid, (audio, name, _) in reversed(list(pending.items())):
@@ -1221,7 +1253,7 @@ def transcribe_movie(pool: GroqPool, target: dict):
             dst = directory / bucket / f"{code}-{audio_sha[:16]}.ja.srt"
             dst.parent.mkdir(exist_ok=True, parents=True)
             dst.write_bytes(payload)
-            if overwrite:
+            if overwrite and not replay:
                 marker = directory / "rerun_done" / f"{code}-{audio_sha}.ok"
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_bytes(encode({"source": audio_sha, "srt": sha(payload)}))
