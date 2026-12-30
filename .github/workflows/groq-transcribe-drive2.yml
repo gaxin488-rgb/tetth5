@@ -30,6 +30,7 @@ permissions:
 
 env:
   ASR_QUOTA_FILE: /tmp/asr-quota-v1.json
+  DRIVE1_ONLY_UNTIL: ${{ vars.DRIVE1_ONLY_UNTIL }}
 
 jobs:
   discover:
@@ -60,7 +61,7 @@ jobs:
           key: asr-rest-v1-lookup
           restore-keys: asr-rest-v1-
 
-      - name: Scan Google Drive #2 (hls/) for pending MP3s
+      - name: Check maintenance window before scanning Drive 2
         id: scan
         env:
           DRIVE_ROOT_ID: "1xNA_YTARNRGk8_DqzYFeibHcaQ1jQ0PG"
@@ -77,7 +78,9 @@ jobs:
 
       - name: Check one-time Drive 1 replay
         id: gate
-        if: vars.DRIVE1_REPLAY_V3 != '' && steps.scan.outputs.reason == 'no_pending_mp3' && !github.event.inputs.only_codes
+        if: >-
+          vars.DRIVE1_REPLAY_V3 != '' && !github.event.inputs.only_codes &&
+          (steps.scan.outputs.reason == 'no_pending_mp3' || steps.scan.outputs.reason == 'drive2_paused')
         run: |
           if ! test -f subtitles/ja-groq/drive1-v3/progress.json || ! jq -e '.finished == true' subtitles/ja-groq/drive1-v3/progress.json >/dev/null; then
             echo 'open=true' >> "$GITHUB_OUTPUT"
@@ -98,11 +101,11 @@ jobs:
           path: /tmp/pending_targets.json
 
   replay-drive1:
-    name: Drive 1 v3 replay (only when Drive 2 is idle)
+    name: ${{ needs.discover.outputs.replay_open == 'true' && 'transcribe Drive 1 v3' || 'Drive 1 idle' }}
     needs: discover
     if: >-
       github.ref == 'refs/heads/main' && vars.DRIVE1_REPLAY_V3 != '' &&
-      needs.discover.outputs.replay_open == 'true' && needs.discover.outputs.reason == 'no_pending_mp3'
+      needs.discover.outputs.replay_open == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
@@ -160,7 +163,10 @@ jobs:
             git push origin HEAD:main
           fi
 
-  transcribe:
+  # The dispatcher requests logs for jobs named "transcribe*". Skipped jobs
+  # have no logs (404), so only active batches should have that prefix.
+  drive2-batch:
+    name: ${{ needs.discover.outputs.should_run == 'true' && 'transcribe Drive 2' || 'Drive 2 idle' }}
     needs: discover
     if: needs.discover.outputs.should_run == 'true'
     runs-on: ubuntu-latest
@@ -238,7 +244,7 @@ jobs:
           if-no-files-found: ignore
 
   commit:
-    needs: [discover, transcribe]
+    needs: [discover, drive2-batch]
     if: always() && needs.discover.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:

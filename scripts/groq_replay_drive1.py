@@ -1,4 +1,4 @@
-"""One bounded Drive 1 replay. Called only after an unfiltered idle Drive 2 scan."""
+"""Bounded Drive 1 replay while Drive 2 is idle or temporarily paused."""
 import json
 import os
 import time
@@ -22,9 +22,11 @@ def pending(cutoff, state):
 
 
 def run():
-    if (g.DRIVE_ROOT_ID != g.DRIVE1_ROOT or os.getenv("DRIVE2_SCAN") != "no_pending_mp3"
+    reason = os.getenv("DRIVE2_SCAN")
+    allowed = reason == "no_pending_mp3" or (reason == "drive2_paused" and g.drive2_paused())
+    if (g.DRIVE_ROOT_ID != g.DRIVE1_ROOT or not allowed
             or os.getenv("ONLY_CODES") or os.getenv("SKIP_RERUN_QUEUE")):
-        raise ValueError("Requires an unfiltered idle Drive 2 scan and the original Drive 1 root")
+        raise ValueError("Requires idle or paused Drive 2 and the original Drive 1 root")
     cutoff = datetime.fromisoformat(os.environ["DRIVE1_REPLAY_V3"].replace("Z", "+00:00"))
     if cutoff.tzinfo is None or cutoff > datetime.now(timezone.utc):
         raise ValueError("Expected a fixed UTC cutoff in the past")

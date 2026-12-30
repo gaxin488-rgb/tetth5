@@ -1282,6 +1282,16 @@ def shard_targets(rows, index, total):
     return rows[index::total]
 
 
+def drive2_paused():
+    until = os.getenv("DRIVE1_ONLY_UNTIL", "").strip()
+    if not until:
+        return False
+    deadline = datetime.fromisoformat(until.replace("Z", "+00:00"))
+    if deadline.tzinfo is None:
+        raise ValueError("DRIVE1_ONLY_UNTIL needs an explicit time zone")
+    return time.time() < deadline.timestamp()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Transcribe Drive MP3s to JA SRT via Groq Whisper")
     parser.add_argument("--discover", action="store_true", help="Scan Drive root for MP3s without SRT")
@@ -1294,6 +1304,13 @@ def main():
 
     only_raw = os.environ.get("ONLY_CODES", "").strip()
     if args.discover:
+        if DRIVE_ROOT_ID == HLS_ROOT and drive2_paused():
+            # Do not authenticate or scan HLS during maintenance. The replay
+            # checks its own Drive 1 and shared Groq deadlines before any I/O.
+            print("[DISCOVER] drive2_paused until", os.environ["DRIVE1_ONLY_UNTIL"], flush=True)
+            write_gh_outputs({"should_run": "false", "reason": "drive2_paused",
+                              "shard_matrix": "[0]", "shard_total": "1"})
+            return
         try:
             if not args.dry_run:
                 check_quota()

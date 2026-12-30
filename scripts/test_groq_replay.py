@@ -32,6 +32,34 @@ class ReplayTests(unittest.TestCase):
         settings.start()
         self.addCleanup(settings.stop)
 
+    def test_maintenance_skips_hls_even_when_forced_and_expires(self):
+        with patch.dict(os.environ, DRIVE1_ONLY_UNTIL="2027-01-02T15:10:00Z"), \
+                patch.object(g, "DRIVE_ROOT_ID", g.HLS_ROOT), \
+                patch.object(g.sys, "argv", ["asr", "--discover", "--force"]), \
+                patch.object(g, "run_discover") as scan, patch.object(g, "write_gh_outputs") as out:
+            deadline = g.datetime.fromisoformat(os.environ["DRIVE1_ONLY_UNTIL"]).timestamp()
+            with patch.object(g.time, "time", return_value=deadline - 1):
+                g.main()
+            scan.assert_not_called()
+            self.assertEqual(out.call_args.args[0]["reason"], "drive2_paused")
+            self.assertEqual(out.call_args.args[0]["should_run"], "false")
+            with patch.object(g.time, "time", return_value=deadline):
+                g.main()
+            scan.assert_called_once()
+
+    def test_pause_needs_active_deadline_and_respects_groq_cooldown(self):
+        with patch.dict(os.environ, DRIVE2_SCAN="drive2_paused"):
+            with self.assertRaises(ValueError):
+                replay.run()
+            with patch.dict(os.environ, DRIVE1_ONLY_UNTIL="2000-01-01T00:00:00Z"), self.assertRaises(ValueError):
+                replay.run()
+            with patch.dict(os.environ, DRIVE1_ONLY_UNTIL="2099-01-01T00:00:00Z"):
+                with patch.object(g, "check_quota", side_effect=g.RateLimitRestError), self.assertRaises(g.RateLimitRestError):
+                    replay.run()
+                g.auth.assert_not_called()
+                replay.run()
+                self.assertTrue(self.file.exists())
+
     def test_priority_and_wrong_root(self):
         for reason in ("ready", "waiting", "rate_limit_rest", "other_run_active", ""):
             with patch.dict(os.environ, DRIVE2_SCAN=reason), self.assertRaises(ValueError):
