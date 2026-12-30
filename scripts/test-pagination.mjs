@@ -152,9 +152,9 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=27-rounded-navigation/);
+assert.match(shell,/premium\.css\?v=28-aligned-navigation/);
 assert.match(shell,/cinematic-scroll\.js\?v=1/);
-assert.match(shell,/cinematic-story\.js\?v=1/);
+assert.match(shell,/cinematic-story\.js\?v=2/);
 assert.match(shell,/id="cz-scroll-progress" aria-hidden="true" hidden/);
 assert.match(shell,/cz-catalog-loading-grid/);
 assert.match(shell,/aria-busy="true"/);

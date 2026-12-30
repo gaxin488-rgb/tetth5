@@ -64,9 +64,8 @@
   function dimensions(s) {
     const h=s.hero.offsetHeight, w=s.hero.clientWidth;
     if (!h || !w) return false;
-    const header = document.querySelector('.site-header')?.getBoundingClientRect().height || 64;
     const mobile=window.innerWidth<=820;
-    const room=window.innerHeight-header-(mobile?82:20);
+    const room=window.innerHeight-8-(mobile?82:20);
     // Pin only when the entire feature fits; short/landscape screens use normal scroll.
     const travel=h<room-10 ? Math.round(mobile?Math.min(120,window.innerHeight*.16):Math.min(240,window.innerHeight*.34)) : 0;
     if (travel!==s.travel) {
@@ -140,8 +139,7 @@
     if(!s.w || !s.h) return;
     const rect=s.track.getBoundingClientRect();
     if (rect.bottom<0 || rect.top>window.innerHeight) return;
-    const top=document.querySelector('.site-header')?.getBoundingClientRect().bottom||64;
-    const p=clamp((top+8-rect.top)/(s.travel||Math.min(s.h*.75,300)));
+    const p=clamp((8-rect.top)/(s.travel||Math.min(s.h*.75,300)));
     if (Math.abs(s.last-p)<.0008) return;
     s.last=p;
     s.hero.style.setProperty('--cz-story-zoom',(1.15-.15*ease(p)).toFixed(4));
