@@ -16,6 +16,11 @@ import requests
 from google.oauth2 import service_account
 from google.auth.transport.requests import Request as GoogleAuthRequest
 
+if __package__:
+    from .groq_cue_timing import attach_words, local_segment, timed_segments
+else:
+    from groq_cue_timing import attach_words, local_segment, timed_segments
+
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 MODELS = ["whisper-large-v3", "whisper-large-v3-turbo"]
 CHUNK_SEC = 600
@@ -53,7 +58,7 @@ PROFILES = {
         "af": AUDIO_AF_STANDARD,
         "vad_threshold": 0.25,
         "rescue_vad_threshold": 0.12,
-        "min_silence_ms": 600,
+        "min_silence_ms": 400,
         "speech_pad_ms": 250,
         "no_speech_max": 0.65,
         "log_prob_min": -1.00,
@@ -65,7 +70,7 @@ PROFILES = {
         "af": AUDIO_AF_STANDARD,
         "vad_threshold": 0.25,
         "rescue_vad_threshold": 0.12,
-        "min_silence_ms": 600,
+        "min_silence_ms": 400,
         "speech_pad_ms": 250,
         "no_speech_max": 0.65,
         "log_prob_min": -1.00,
@@ -77,7 +82,7 @@ PROFILES = {
         "af": AUDIO_AF_STANDARD,
         "vad_threshold": 0.25,
         "rescue_vad_threshold": 0.12,
-        "min_silence_ms": 600,
+        "min_silence_ms": 400,
         "speech_pad_ms": 250,
         "no_speech_max": 0.65,
         "log_prob_min": -1.00,
@@ -89,7 +94,7 @@ PROFILES = {
         "af": AUDIO_AF_STANDARD,
         "vad_threshold": 0.25,
         "rescue_vad_threshold": 0.12,
-        "min_silence_ms": 600,
+        "min_silence_ms": 400,
         "speech_pad_ms": 250,
         "no_speech_max": 0.65,
         "log_prob_min": -1.00,
@@ -186,6 +191,7 @@ def filter_chunk_segments(
     prev_text: str = "",
     repeat_cnt: int = 0,
     last_st: float = -999.0,
+    previous_end: float | None = None,
 ) -> tuple[list[tuple[float, float, str]], str, int, float]:
     no_speech_max = 0.80 if relaxed else float(prof.get("no_speech_max", 0.65))
     log_prob_min = None if relaxed else float(prof.get("log_prob_min", -1.00))
@@ -197,11 +203,9 @@ def filter_chunk_segments(
     cur_rep = repeat_cnt
     cur_last_st = last_st
 
-    for seg in raw_segs:
-        seg_start = max(0.0, float(seg.get("start") or 0.0))
-        seg_end = max(seg_start + 0.1, float(seg.get("end") or (seg_start + 1.0)))
-        seg_dur = seg_end - seg_start
-        text = clean_text(seg.get("text"), dur=seg_dur)
+    prior = None if previous_end is None else previous_end - offset
+    for seg, seg_start, seg_end, line in timed_segments(raw_segs, prior):
+        text = clean_text(line, dur=seg_end - seg_start)
         if not text:
             continue
         no_speech = seg.get("no_speech_prob")
@@ -232,7 +236,7 @@ def filter_chunk_segments(
             cur_prev = text
 
         cur_last_st = st
-        kept.append((st, max(en, st + 0.2), text))
+        kept.append((st, en, text))
 
     return kept, cur_prev, cur_rep, cur_last_st
 
@@ -528,7 +532,7 @@ class Parts:
 
     def __init__(self, folder, files, audio_sha, profile, fallback):
         self.folder = folder
-        self.key = sha(encode(["asr-v2", DRIVE_ROOT_ID, audio_sha, profile, MODELS, fallback,
+        self.key = sha(encode(["asr-v3-words", DRIVE_ROOT_ID, audio_sha, profile, MODELS, fallback,
                                CHUNK_SEC, OVERLAP_SEC, BOOST_FALLBACK_AF]))
         self.files = files
 
@@ -632,7 +636,7 @@ class GroqPool:
                 kwargs.update(
                     vad_parameters={
                         "threshold": float(p.get("vad_threshold", 0.42)),
-                        "min_silence_duration_ms": int(p.get("min_silence_ms", 600)),
+                        "min_silence_duration_ms": int(p.get("min_silence_ms", 400)),
                         "min_speech_duration_ms": 250,
                         "speech_pad_ms": int(p.get("speech_pad_ms", 250)),
                     },
@@ -653,14 +657,10 @@ class GroqPool:
             segments_iter, _ = model.transcribe(str(mp3_path), **kwargs)
             out_segs = []
             for s in segments_iter:
-                st = max(0.0, float(s.start))
-                en = max(st + 0.1, float(s.end))
-                txt = clean_text(s.text, dur=en - st)
-                if txt:
+                # Keep raw turn markers and word times until the common filter.
+                if clean_text(s.text):
                     out_segs.append({
-                        "start": st,
-                        "end": en,
-                        "text": txt,
+                        **local_segment(s),
                         "no_speech_prob": float(getattr(s, "no_speech_prob", 0.0) or 0.0),
                         "avg_logprob": float(getattr(s, "avg_logprob", 0.0) or 0.0),
                         "compression_ratio": float(getattr(s, "compression_ratio", 1.0) or 1.0),
@@ -716,6 +716,7 @@ class GroqPool:
                             "model": model,
                             "language": "ja",
                             "response_format": "verbose_json",
+                            "timestamp_granularities[]": ["word", "segment"],
                             "temperature": "0",
                         },
                         files={"file": (mp3_path.name, f, "audio/mpeg")},
@@ -723,7 +724,7 @@ class GroqPool:
                     )
                 if resp.status_code == 200:
                     payload = resp.json()
-                    return payload["segments"]
+                    return attach_words(payload)
                 if resp.status_code == 429:
                     fallback = self.enable_local if self.fallback_model and not self._local_failed else None
                     budget.pause(resp, deadline, fallback)
@@ -1153,8 +1154,10 @@ def transcribe_movie(pool: GroqPool, target: dict):
 
             segs = cache.transcribe(f"{chunk_idx:04d}", lambda: recognize(chunk_mp3, prof["af"]))
 
+            previous_end = all_segs[-1][1] if all_segs else None
             kept, n_prev, n_rep, n_last = filter_chunk_segments(
                 segs, offset, window, duration, prof,
+                previous_end=previous_end,
                 relaxed=False, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
             )
 
@@ -1164,6 +1167,7 @@ def transcribe_movie(pool: GroqPool, target: dict):
             if chunk_min >= 3.0 and len(kept) < chunk_target and len(segs) > len(kept):
                 kept_r, nr_prev, nr_rep, nr_last = filter_chunk_segments(
                     segs, offset, window, duration, prof,
+                    previous_end=previous_end,
                     relaxed=True, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
                 )
                 if len(kept_r) > len(kept):
@@ -1176,6 +1180,7 @@ def transcribe_movie(pool: GroqPool, target: dict):
                                           lambda: recognize(boost_mp3, BOOST_FALLBACK_AF))
                 kept_b, nb_prev, nb_rep, nb_last = filter_chunk_segments(
                     segs_b, offset, window, duration, prof,
+                    previous_end=previous_end,
                     relaxed=True, prev_text=prev_text, repeat_cnt=repeat_cnt, last_st=last_st,
                 )
                 if len(kept_b) > len(kept):

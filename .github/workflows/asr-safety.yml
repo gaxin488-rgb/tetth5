@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/groq_drive_transcribe.py'
+      - 'scripts/groq_cue_timing.py'
       - 'scripts/test_groq*.py'
       - 'tests/test_groq*.py'
       - '.github/workflows/groq-transcribe-*.yml'
