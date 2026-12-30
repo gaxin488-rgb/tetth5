@@ -566,3 +566,37 @@ html.cz-crossfade::view-transition-group(cz-tab-indicator){
   .cz-poster-media[data-cz-state="loading"],.idol-avatar.has-face[data-cz-state="loading"]::before,.cz-skeleton-block{animation:none;background-image:none;background-color:#242a33}
   .cinema-card .poster-wrap,.cinema-card .poster-wrap img{transition:none;transform:none!important}
 }
+
+/* Cinematic scrolling: subtle chapter entrance, shallow feature depth,
+   and a gold progress line. Native scrolling and hit targets stay unchanged. */
+#cz-scroll-progress{
+  position:fixed;inset:0 0 auto;height:2px;z-index:100;
+  pointer-events:none;transform-origin:left center;transform:scaleX(0);
+  background:linear-gradient(90deg,#b77b35,#f5d69b 75%,#fff2d2);
+  box-shadow:0 0 10px #edc58080;
+}
+#cz-scroll-progress[hidden]{display:none!important}
+@keyframes cz-scroll-chapter{
+  from{opacity:.66;translate:0 19px}
+  to{opacity:1;translate:0 0}
+}
+@media(prefers-reduced-motion:no-preference){
+  [data-cz-scroll="pending"]{animation:none}
+  [data-cz-scroll="entered"]{
+    animation:cz-scroll-chapter .52s cubic-bezier(.22,1,.36,1) backwards;
+    animation-delay:calc(var(--cz-scroll-order,0) * 34ms);
+  }
+  [data-cz-scroll="entered"]:focus-within{animation:none}
+  @media(min-width:821px){
+    .cinema-feature .cinema-feature-poster{translate:0 var(--cz-scroll-depth,0px)}
+  }
+  @media(max-width:820px){
+    @keyframes cz-scroll-chapter{from{opacity:.78;translate:0 10px}to{opacity:1;translate:0 0}}
+    [data-cz-scroll="entered"]{animation-duration:.38s;animation-delay:0ms}
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #cz-scroll-progress{display:none!important}
+  [data-cz-scroll]{animation:none!important;translate:none}
+  .cinema-feature .cinema-feature-poster{translate:none}
+}
