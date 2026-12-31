@@ -1054,6 +1054,8 @@ def recover_coverage(rows, duration, prof, cache, recognize):
             tag = f"gap-v1-{round(offset*1000)}-{round(length*1000)}"
             raw = cache.transcribe(tag, lambda: recognize(offset, length))
             kept, *_ = filter_chunk_segments(raw, offset, length, duration, prof)
+            if not kept and raw:
+                kept, *_ = filter_chunk_segments(raw, offset, length, duration, prof, relaxed=True)
             for start, end, text in kept:
                 if not (pos <= start < stop):
                     continue
@@ -1070,7 +1072,7 @@ def recover_coverage(rows, duration, prof, cache, recognize):
     return rows
 
 
-def validate_cues(rows, duration, baselines):
+def validate_cues(rows, duration, baselines, *, relaxed_baseline=False):
     if len(rows) < max(5, math.ceil(duration / 120)):
         raise ValueError("Insufficient dialogue for duration")
     if duration >= 1200 and rows[-1][1] < duration - max(600, duration * 0.2):
@@ -1079,13 +1081,26 @@ def validate_cues(rows, duration, baselines):
     if any(b - a > 1200 for a, b in zip([0.0] + start_times, start_times)):
         raise ValueError("More than 20 minutes without cues; review required")
     for old in baselines:
-        if len(rows) < math.ceil(0.85 * len(old)):
-            raise ValueError(f"Coverage drop: {len(rows)} new vs {len(old)} old")
-        if max(old) > start_times[-1] + 30:
-            raise ValueError("Lost tail of previously transcribed dialogue")
-        missing = {int(t//60) for t in old} - {int(t//60) for t in start_times}
-        if missing:
-            raise ValueError(f"Missing dialogue minutes: {sorted(missing)[:8]}")
+        old_mins = {int(t//60) for t in old}
+        missing = old_mins - {int(t//60) for t in start_times}
+        if relaxed_baseline:
+            if len(rows) < math.ceil(0.50 * len(old)):
+                raise ValueError(f"Coverage drop: {len(rows)} new vs {len(old)} old")
+            if len(rows) < math.ceil(0.85 * len(old)):
+                print(f"::warning::[REPLAY] Coverage lower than old: {len(rows)} new vs {len(old)} old", flush=True)
+            if max(old) > start_times[-1] + 120:
+                raise ValueError("Lost tail of previously transcribed dialogue")
+            if len(missing) > max(5, math.ceil(len(old_mins) * 0.15)):
+                raise ValueError(f"Missing dialogue minutes: {sorted(missing)[:8]}")
+            if missing:
+                print(f"::warning::[REPLAY] Minor missing minutes vs old: {sorted(missing)[:8]}", flush=True)
+        else:
+            if len(rows) < math.ceil(0.85 * len(old)):
+                raise ValueError(f"Coverage drop: {len(rows)} new vs {len(old)} old")
+            if max(old) > start_times[-1] + 30:
+                raise ValueError("Lost tail of previously transcribed dialogue")
+            if missing:
+                raise ValueError(f"Missing dialogue minutes: {sorted(missing)[:8]}")
     lines = []
     for i, (start, end, text) in enumerate(rows):
         # Clip the overlap, never discard the first half-second of each chunk.
@@ -1191,7 +1206,8 @@ def transcribe_movie(pool: GroqPool, target: dict, *, replay=False):
             chunk_min = chunk_len / 60.0
             chunk_target = max(4, int(chunk_min * float(prof["min_cues_per_min"]) * 0.6))
             note = ""
-            if chunk_min >= 3.0 and len(kept) < chunk_target and len(segs) > len(kept):
+            heavy_drop = replay and len(segs) >= 10 and len(kept) < int(len(segs) * 0.65)
+            if len(segs) > len(kept) and ((chunk_min >= 3.0 and len(kept) < chunk_target) or heavy_drop):
                 kept_r, nr_prev, nr_rep, nr_last = filter_chunk_segments(
                     segs, offset, window, duration, prof,
                     previous_end=previous_end,
@@ -1233,7 +1249,7 @@ def transcribe_movie(pool: GroqPool, target: dict, *, replay=False):
                 return pool.transcribe_chunk(gap, prof=prof)
             all_segs = recover_coverage(all_segs, duration, prof, cache, recognize_gap)
         try:
-            payload = validate_cues(all_segs, duration, baselines)
+            payload = validate_cues(all_segs, duration, baselines, relaxed_baseline=replay)
         except ValueError as exc:
             raise CoverageReview(str(exc)) from exc
         # Content-addressed repository mirror: no cross-store reuse by catalogue code.

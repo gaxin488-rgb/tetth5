@@ -117,3 +117,35 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(list(self.state.parent.glob("*.ja.srt"))), 1)
         self.assertEqual(json.loads(self.state.read_bytes())["verified"], 1)
         self.assertFalse((self.base / "rerun_done").exists())
+
+    def test_replay_relaxed_baseline_and_strict_default(self):
+        rows = [(i, i + 0.8, "大丈夫") for i in range(1000)]
+        old = list(range(1000))
+        # Strict mode keeps exact baseline enforcement.
+        with self.assertRaises(ValueError):
+            g.validate_cues(rows[:120] + rows[180:], 1000, [old])
+        with self.assertRaises(ValueError):
+            g.validate_cues(rows[:700], 1000, [old])
+        # Replay mode allows small missing-minute sets and moderate drop, but rejects severe loss.
+        self.assertTrue(g.validate_cues(rows[:120] + rows[180:], 1000, [old], relaxed_baseline=True))
+        self.assertTrue(g.validate_cues(rows[:600] + rows[600::2], 1000, [old], relaxed_baseline=True))
+        with self.assertRaises(ValueError):
+            g.validate_cues(rows[:400], 1000, [old], relaxed_baseline=True)
+        with self.assertRaises(ValueError):
+            g.validate_cues(rows[:60] + rows[540:], 1000, [old], relaxed_baseline=True)
+        # Replay retries relaxed filtering when >35% of raw segments are dropped even above chunk_target.
+        replay.run()
+        mixed = [{"text": f"大丈夫です{i}", "start": i, "end": i + 0.5,
+                  "avg_logprob": -0.2 if i < 10 else -1.5} for i in range(30)]
+        pool = Mock(fallback_model="")
+        pool.transcribe_chunk.return_value = mixed
+        with patch.dict(os.environ, REPLAY_STEP="transcribe"), patch.multiple(
+                g, GroqPool=Mock(return_value=pool), folder_files=Mock(return_value=self.files),
+                get_drive_token=Mock(), old_starts=Mock(return_value=list(range(30))),
+                download_drive_file=Mock(side_effect=lambda t, f, p: p.write_bytes(b"audio")),
+                get_duration=Mock(return_value=30), create_verified=Mock(return_value={}),
+                upload_srt_to_drive=Mock(side_effect=lambda f, a, n, d, r: {"sha256Checksum": g.sha(d)})), \
+                patch.object(g.subprocess, "run"):
+            replay.run()
+            uploaded = g.upload_srt_to_drive.call_args.args[3]
+        self.assertEqual(uploaded.count(b"-->"), 30)
