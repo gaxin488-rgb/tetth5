@@ -6,5 +6,6 @@ try { const data=JSON.parse(await readFile('public/data/movies.json','utf8')); i
 try { await import(new URL('../worker/index.js', import.meta.url)); console.log('PASS worker syntax'); } catch(e){console.error(`FAIL worker syntax: ${e.message}`);failed=true}
 try { await import('./test-pagination.mjs'); console.log('PASS pagination'); } catch(e){console.error(`FAIL pagination: ${e.stack || e.message}`);failed=true}
 try { await import('./test-video-bulk-guard.mjs'); console.log('PASS video bulk guard'); } catch(e){console.error(`FAIL video bulk guard: ${e.stack || e.message}`);failed=true}
+try { await import('./test-media-hotlink-guard.mjs'); } catch(e){console.error(`FAIL media hotlink guard: ${e.stack || e.message}`);failed=true}
 try { await import('./test-popcat-cursor.mjs'); } catch(e){console.error(`FAIL Popcat: ${e.stack || e.message}`);failed=true}
 if (failed) process.exit(1); console.log('PROJECT_CHECK=PASS');

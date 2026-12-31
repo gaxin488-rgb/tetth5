@@ -1,6 +1,7 @@
 import driveTest from "./drive-test.mjs";
 import handleNativeHls from "./hls-drive.mjs";
 import { guardVideoRequest } from "./video-bulk-guard.mjs";
+import { guardMediaHotlink, isProtectedMediaPath, issueViewerCookie, privateMediaResponse } from "./media-hotlink-guard.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 
@@ -29,7 +30,7 @@ export default {
     // Keep the fragment out of Location so browsers retain #watch and #home links.
     if (url.hostname === 'tetth5.gaxin488.workers.dev'
         && safeMethod
-        && (isViewerPage || request.headers.get('Sec-Fetch-Mode') === 'navigate')) {
+        && (isViewerPage || (!isProtectedMediaPath(url.pathname) && request.headers.get('Sec-Fetch-Mode') === 'navigate'))) {
       url.protocol = 'https:';
       url.hostname = '2ten.dpdns.org';
       url.port = '';
@@ -45,6 +46,8 @@ export default {
       });
     }
     try {
+      const hotlink = await guardMediaHotlink(request,env,url);
+      if (hotlink) return hotlink;
       const videoGuard = await guardVideoRequest(request,env,url.pathname);
       if (videoGuard.response) return videoGuard.response;
       request=videoGuard.request;
@@ -53,7 +56,8 @@ export default {
       }
       if (url.pathname === '/_drive-test' || url.pathname.startsWith('/_drive-test/')) {
         if (url.hostname !== '2ten.dpdns.org') return new Response(null, {status:404,headers:{'cache-control':'no-store'}});
-        return driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
+        const result = await driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
+        return isProtectedMediaPath(url.pathname) ? privateMediaResponse(result,env) : result;
       }
       const lowerPath = url.pathname.toLowerCase();
       if (lowerPath === '/admin' || lowerPath === '/admin/' || lowerPath === '/admin.html' || lowerPath === '/admin.js') {
@@ -77,9 +81,16 @@ export default {
           return new Response(assetRes.body, { status: assetRes.status, headers });
         }
       }
-      if (url.pathname.startsWith('/media/')) return serveMedia(request, env, url.pathname.slice(7));
-      if (url.pathname.startsWith('/api/')) return handleApi(request, env, ctx, url);
-      return env.ASSETS.fetch(request);
+      if (url.pathname.startsWith('/media/')) {
+        const response=await serveMedia(request, env, url.pathname.slice(7));
+        return isProtectedMediaPath(url.pathname) ? privateMediaResponse(response,env) : response;
+      }
+      if (url.pathname.startsWith('/api/')) {
+        const response=await handleApi(request, env, ctx, url);
+        return isProtectedMediaPath(url.pathname) ? privateMediaResponse(response,env) : response;
+      }
+      const response=await env.ASSETS.fetch(request);
+      return isViewerPage ? issueViewerCookie(request,env,response) : response;
     } catch (error) {
       console.error(error);
       return json({ error: 'internal_error', message: error instanceof Error ? error.message : String(error) }, 500);
@@ -425,14 +436,32 @@ async function fallbackMovies(env) {
   return response.json();
 }
 
-function moviesCacheRequest(type) {
+// Keep the original source references in D1 and authenticated admin APIs.
+// Public catalog responses expose only the existing same-origin playback URLs.
+function protectPublicSources(row, env, parentSlug = '') {
+  if (env.MEDIA_HOTLINK_MODE !== 'enforce' || !row) return row;
+  const slug=String(parentSlug || row.slug || "");
+  if (!/^[a-z0-9-]+$/i.test(slug)) return row;
+  const episode=parentSlug ? Number(row.episode_number)||0 : 0;
+  const proxyPath=`/api/native-hls/${slug}${episode>0?`/${episode}`:""}/index.m3u8`;
+  const copy={...row};
+  const driveHls = value => /^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/)/i.test(String(value||""));
+  if (driveHls(copy.hls_url)) copy.hls_url=proxyPath;
+  if (/^(?:drive-hls(?:-folder)?:\/\/|https:\/\/drive\.google\.com\/drive\/)/i.test(String(copy.video_url||""))) copy.video_url=proxyPath;
+  else if (!parentSlug && copy.type==="movie" && /^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{10,}\/preview$/.test(String(copy.video_url||""))) copy.video_url=`/api/native-drive/${slug}.mp4`;
+  // The Telegram backend was retired from the viewer; retain its D1/admin value.
+  if (Object.hasOwn(copy,"telegram_url")) copy.telegram_url=null;
+  return copy;
+}
+
+function moviesCacheRequest(type, env = {}) {
   const norm = type && type !== 'all' ? type : 'all';
-  return new Request(`https://cache.cinezero.internal/api/movies?type=${encodeURIComponent(norm)}`);
+  return new Request(`https://cache.cinezero.internal/api/movies?type=${encodeURIComponent(norm)}${env.MEDIA_HOTLINK_MODE==="enforce"?"&sources=proxy-v1":""}`);
 }
 
 function purgeMoviesCache(ctx) {
   if (typeof caches === 'undefined' || !caches.default) return;
-  const tasks = ['all', 'movie', 'series'].map(t => caches.default.delete(moviesCacheRequest(t)).catch(() => false));
+  const tasks = ['all', 'movie', 'series'].flatMap(t => [moviesCacheRequest(t),moviesCacheRequest(t,{MEDIA_HOTLINK_MODE:'enforce'})]).map(key => caches.default.delete(key).catch(() => false));
   if (ctx?.waitUntil) ctx.waitUntil(Promise.all(tasks));
 }
 
@@ -443,11 +472,11 @@ async function listMovies(env, url, ctx) {
     const type = url.searchParams.get('type');
     if (q) data = data.filter(m => [m.title, m.original_title, m.country, ...(m.genres || [])].join(' ').toLowerCase().includes(q));
     if (type && type !== 'all') data = data.filter(m => m.type === type);
-    return json({ movies: data, source: 'sample' }, 200, { 'cache-control': 'public, max-age=60' });
+    return json({ movies: data.map(m=>protectPublicSources(m,env)), source: 'sample' }, 200, { 'cache-control': 'public, max-age=60' });
   }
   const q = (url.searchParams.get('q') || '').trim();
   const type = url.searchParams.get('type');
-  const cacheReq = !q && typeof caches !== 'undefined' && caches.default ? moviesCacheRequest(type) : null;
+  const cacheReq = !q && typeof caches !== 'undefined' && caches.default ? moviesCacheRequest(type,env) : null;
   if (cacheReq) {
     const cached = await caches.default.match(cacheReq);
     if (cached) {
@@ -465,7 +494,7 @@ async function listMovies(env, url, ctx) {
     LEFT JOIN (SELECT movie_id, COUNT(*) AS episode_count FROM episodes WHERE status='published' GROUP BY movie_id) ep ON ep.movie_id=m.id
     WHERE ${where.join(' AND ')} ORDER BY m.featured DESC, m.updated_at DESC`;
   const result = await env.DB.prepare(sql).bind(...params).all();
-  const res = json({ movies: result.results || [], source: 'd1' }, 200, {
+  const res = json({ movies: (result.results || []).map(m=>protectPublicSources(m,env)), source: 'd1' }, 200, {
     'cache-control': q ? 'public, max-age=30' : 'public, max-age=60, s-maxage=300',
     'x-movies-cache': cacheReq ? 'MISS' : 'BYPASS'
   });
@@ -478,7 +507,7 @@ async function listMovies(env, url, ctx) {
 async function getMovie(env, slug) {
   if (!env.DB) {
     const data = await fallbackMovies(env); const movie = data.find(m => m.slug === slug);
-    return movie ? json({ ...movie, character_mapping_url: characterMappingUrl(slug) }) : json({ error: 'movie_not_found' }, 404);
+    return movie ? json({ ...protectPublicSources(movie,env), character_mapping_url: characterMappingUrl(slug) }) : json({ error: 'movie_not_found' }, 404);
   }
   const movie = await env.DB.prepare(`SELECT m.*, (SELECT GROUP_CONCAT(g.name, '||') FROM movie_genres mg JOIN genres g ON g.id=mg.genre_id WHERE mg.movie_id=m.id) AS genres FROM movies m WHERE m.slug=? AND m.status='published'`).bind(slug).first();
   if (!movie) return json({ error: 'movie_not_found' }, 404);
@@ -495,7 +524,7 @@ async function getMovie(env, slug) {
     if (!drive) return ep;
     return { ...ep, video_key:null, video_url:`/api/native-series/yosuga-no-sora/${n}.mp4` };
   });
-  return json({ ...movie, character_mapping_url: characterMappingUrl(slug), episodes: playableEpisodes });
+  return json({ ...protectPublicSources(movie,env), character_mapping_url: characterMappingUrl(slug), episodes: playableEpisodes.map(ep=>protectPublicSources(ep,env,slug)) });
 }
 
 async function getCharacterMapping(env, slug, url) {
