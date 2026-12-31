@@ -31,15 +31,15 @@ function message(url, exp, nonce) {
 }
 function hex(bytes) { return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""); }
 
-async function validViewerCookie(request, env, url, now) {
+export async function readViewerSession(request, env, url=new URL(request.url), now=Math.floor(Date.now()/1000)) {
   const token=(request.headers.get("cookie")||"").split(";").map(s=>s.trim())
     .find(s=>s.startsWith(COOKIE+"="))?.slice(COOKIE.length+1);
   const m=/^(\d{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(token||"");
-  if(!m || Number(m[1])<=now || Number(m[1])>now+TTL) return false;
+  if(!m || Number(m[1])<=now || Number(m[1])>now+TTL) return null;
   const key=await viewerKey(env);
-  if(!key) return false;
+  if(!key) return null;
   const signature=Uint8Array.from(m[3].match(/../g),s=>parseInt(s,16));
-  return crypto.subtle.verify("HMAC",key,signature,message(url,m[1],m[2]));
+  return await crypto.subtle.verify("HMAC",key,signature,message(url,m[1],m[2])) ? {exp:Number(m[1]),nonce:m[2]} : null;
 }
 
 // Every protected request needs a signed, short-lived viewer session.
@@ -52,7 +52,9 @@ export async function issueViewerCookie(request, env, response, now=Math.floor(D
   if(!key) return response;
   const url=new URL(request.url);
   if(url.protocol!=="https:") return response;
-  const exp=now+TTL,nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
+  // Preserve an existing viewer nonce across tabs and refreshes.
+  const existing=await readViewerSession(request,env,url,now);
+  const exp=now+TTL,nonce=existing?.nonce || hex(crypto.getRandomValues(new Uint8Array(16)));
   const sig=hex(new Uint8Array(await crypto.subtle.sign("HMAC",key,message(url,exp,nonce))));
   const headers=new Headers(response.headers);
   headers.append("Set-Cookie",`${COOKIE}=${exp}.${nonce}.${sig}; Path=/; Max-Age=${TTL}; Secure; HttpOnly; SameSite=Strict`);
@@ -78,7 +80,7 @@ export async function guardMediaHotlink(request,env,url=new URL(request.url),now
   if(mode==="navigate"||["document","iframe","frame"].includes(dest)||
     (site&&site!=="same-origin")||(ref&&!matchesOrigin(ref,url))||
     (origin&&!matchesOrigin(origin,url))) return redirect();
-  if(await validViewerCookie(request,env,url,now)) return null;
+  if(await readViewerSession(request,env,url,now)) return null;
   return redirect();
 }
 

@@ -19,6 +19,14 @@
     "bucket_name": "cinezero-media"
   }],
   "ratelimits": [{
+    "name": "HLS_VIEWER_LIMITER",
+    "namespace_id": "2026123101",
+    "simple": { "limit": 120, "period": 60 }
+  }, {
+    "name": "HLS_NETWORK_LIMITER",
+    "namespace_id": "2026123102",
+    "simple": { "limit": 600, "period": 60 }
+  }, {
     "name": "VIDEO_BULK_LIMITER",
     "namespace_id": "2026122401",
     "simple": { "limit": 60, "period": 60 }
@@ -26,6 +34,7 @@
   "vars": {
     "VIDEO_BULK_GUARD_MODE": "enforce",
     "MEDIA_HOTLINK_MODE": "enforce",
+    "HLS_SESSION_TICKETS": "enforce",
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
     "R2_STORAGE_LIMIT_GB": "9",

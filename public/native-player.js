@@ -2,6 +2,18 @@
   'use strict';
   const HLS_CDN = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js';
   const hlsInstances = new WeakMap();
+  const lastTicketRetry = new WeakMap();
+  const nativeRetryInstalled = new WeakSet();
+  const isProtectedHls = url => {
+    try { const u = new URL(url,location.href); return u.origin===location.origin && /^\/api\/native-hls\//.test(u.pathname); }
+    catch {return false;}
+  };
+  async function refreshViewer() {
+    // Refresh the same-origin signed cookie without navigating or reading media.
+    const r=await fetch('/',{method:'GET',credentials:'same-origin',cache:'no-store'});
+    if(!r.ok) throw new Error('viewer_refresh_failed');
+    await r.body?.cancel().catch(()=>{});
+  }
   let hlsLoader = null;
   const isHlsUrl = url => /\.m3u8(?:$|\?|#)/i.test(String(url || '').trim());
   const isAppleNativeHls = video => {
@@ -41,6 +53,20 @@
       if (autoPlay) video.play().catch(() => {});
     };
     if (!isHlsUrl(url) || isAppleNativeHls(video)) {
+      if(isProtectedHls(url) && isAppleNativeHls(video) && !nativeRetryInstalled.has(video)) {
+        nativeRetryInstalled.add(video);
+        video.addEventListener('error',event=>{
+          const src=video.dataset.mediaSrc;
+          const now=Date.now();
+          if(!isProtectedHls(src)||now-(lastTicketRetry.get(video)||0)<=60000) return;
+          event.stopImmediatePropagation();
+          lastTicketRetry.set(video,now);
+          const position=video.currentTime||0,playing=!video.paused;
+          refreshViewer().then(()=>{
+            if(video.isConnected && video.dataset.mediaSrc===src) setSource(video,src,{resumeAt:position,autoPlay:playing});
+          }).catch(()=>video.dispatchEvent(new Event('error')));
+        },true);
+      }
       const sourceEl = video.querySelector('source');
       if (sourceEl) sourceEl.src = url;
       video.src = url;
@@ -55,10 +81,22 @@
         video.removeAttribute('src');
         const hls = new Hls({ enableWorker: true, maxBufferLength: 30, maxMaxBufferLength: 60 });
         hlsInstances.set(video, hls);
-        hls.on(Hls.Events.MANIFEST_PARSED, applyResume);
+        if (resumeAt > 2) video.addEventListener('loadedmetadata',applyResume,{once:true});
+        else hls.on(Hls.Events.MANIFEST_PARSED, applyResume);
         hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (!data?.fatal) return;
           if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+          const status=Number(data.response?.code || data.networkDetails?.status || 0);
+          const now=Date.now();
+          if (isProtectedHls(url) && [401,403].includes(status) && now-(lastTicketRetry.get(video)||0)>60000) {
+            lastTicketRetry.set(video,now);
+            const position=video.currentTime||resumeAt||0, playing=!video.paused||autoPlay;
+            destroyHls(video);
+            refreshViewer().then(()=>{
+              if(video.isConnected && video.dataset.mediaSrc===url) setSource(video,url,{resumeAt:position,autoPlay:playing});
+            }).catch(()=>video.dispatchEvent(new Event('error')));
+            return;
+          }
           destroyHls(video);
           video.dispatchEvent(new Event('error'));
         });
@@ -135,7 +173,13 @@
       if (video.readyState<2 || retry) notice(retry ? 'Đang thử tải lại video…' : 'Đang tải video…');
       const currentSrc = video.dataset.mediaSrc || video.getAttribute('src') || initialSource;
       if (retry || video.error) {
-        if (currentSrc && isHlsUrl(currentSrc)) setSource(video, currentSrc);
+        if (currentSrc && isHlsUrl(currentSrc)) {
+          const resumeAt=video.currentTime||0;
+          if(isProtectedHls(currentSrc)) refreshViewer().then(()=>{
+            if(turn===generation && root.isConnected) setSource(video,currentSrc,{resumeAt,autoPlay:true});
+          }).catch(()=>{});
+          else setSource(video,currentSrc,{resumeAt,autoPlay:true});
+        }
         else {
           if (!video.hasAttribute('src') && currentSrc) video.setAttribute('src',currentSrc);
           video.load();
