@@ -756,9 +756,46 @@
       }).join('')}</ul></aside>`;
   }
 
+  function isProtectedMp4Source(source) {
+    if(IS_FILE_PREVIEW)return false;
+    try {
+      const u=new URL(source,location.href),path=decodeURIComponent(u.pathname);
+      return u.origin===location.origin && (/^\/api\/native-(?:drive|series)\/.+\.mp4$/i.test(path)||path==='/_drive-test/video.mp4'||/^\/media\/.+\.(?:mp4|m4v)$/i.test(path));
+    }catch{return false;}
+  }
+  const fallbackMp4Retries=new WeakMap();
+  async function fallbackMp4Source(video,source,resumeAt=0,autoPlay=false) {
+    if(!fallbackMp4Retries.has(video)){
+      fallbackMp4Retries.set(video,0);
+      video.addEventListener('error',event=>{
+        const currentSrc=video.dataset.mediaSrc;
+        if(!isProtectedMp4Source(currentSrc)||Date.now()-fallbackMp4Retries.get(video)<=60000)return;
+        fallbackMp4Retries.set(video,Date.now());
+        event.stopImmediatePropagation();
+        fallbackMp4Source(video,currentSrc,video.currentTime||0,!video.paused);
+      },true);
+    }
+    const original=new URL(source,location.href);
+    const get=()=>fetch('/api/mp4-ticket?path='+encodeURIComponent(original.pathname),{method:'POST',credentials:'same-origin',cache:'no-store'});
+    video.dataset.mediaSrc=source;
+    try {
+      let r=await get();
+      if(r.status===401){const page=await fetch('/',{credentials:'same-origin',cache:'no-store'});await page.body?.cancel().catch(()=>{});r=await get();}
+      if(!r.ok)throw Error('mp4_ticket_failed');
+      const value=await r.json(),u=new URL(value.url,location.href);
+      if(u.origin!==original.origin||u.pathname!==original.pathname)throw Error('invalid_mp4_ticket');
+      if(!video.isConnected||video.dataset.mediaSrc!==source)return;
+      video.addEventListener('loadedmetadata',()=>{
+        if(resumeAt>2&&resumeAt<video.duration-5)video.currentTime=resumeAt;
+        if(autoPlay)video.play().catch(()=>{});
+      },{once:true});
+      video.src=u.pathname+u.search;video.load();
+    }catch{if(video.isConnected&&video.dataset.mediaSrc===source)video.dispatchEvent(new Event('error'));}
+  }
+
   function nativeMoviePlayer(source, backdrop, track, nextHref = "") {
     // Let the native player attach HLS before the browser tries the raw manifest.
-    const mediaAttr = /\.m3u8(?:$|\?|#)/i.test(String(source || '')) ? `data-media-src="${esc(source)}"` : `src="${esc(source)}"`;
+    const mediaAttr = (isProtectedMp4Source(source)||/\.m3u8(?:$|\?|#)/i.test(String(source || ''))) ? `data-media-src="${esc(source)}"` : `src="${esc(source)}"`;
     return `<div class="native-player" tabindex="0" aria-label="Trình phát riêng CineZero" data-captions="${Boolean(track)}">
       <div class="native-stage"><video id="videoPlayer" playsinline preload="metadata" poster="${esc(backdrop)}" ${mediaAttr}>${track ? `<track kind="subtitles" srclang="vi" label="Tiếng Việt" src="${esc(track)}">` : ''}</video>
       <div class="native-caption" hidden></div></div>
@@ -850,7 +887,7 @@
       <header class="watch-heading">
       <div class="watch-info"><div><span class="eyebrow">Đang xem${episodeLabel ? ` · ${esc(episodeLabel)}` : ''}</span><h1>${esc(m.title)}</h1><div class="meta"><span>${esc(m.release_year)}</span><span>${esc(m.quality)}</span><span>${esc(m.genres.join(' · '))}</span></div></div>
       </div></header>
-      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber), nextHref) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}"><source src="${esc(source)}" type="${activeServer === 'hls' ? 'application/vnd.apple.mpegurl' : 'video/mp4'}">Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
+      <div class="watch-main"><div class="player-shell"><div class="player-wrap${useStandalone ? ' with-native-player' : ''}">${useStandalone ? nativeMoviePlayer(source, m.backdrop_url, vietnameseTrack(slug, episodeNumber), nextHref) : nativeVideo ? `<video id="videoPlayer" controls playsinline preload="metadata" poster="${esc(m.backdrop_url)}">${isProtectedMp4Source(source)?'':`<source src="${esc(source)}" type="${activeServer === 'hls' ? 'application/vnd.apple.mpegurl' : 'video/mp4'}">`}Trình duyệt không hỗ trợ video HTML5.</video><div class="player-empty" id="videoUnavailable" hidden>${playerMessage}</div>` : `<div class="player-empty">${playerMessage}</div>`}</div>
       </div>
       ${serverMenu}
       ${episodes.length ? `<section class="watch-panel watch-episode-panel"><h2>Danh sách tập</h2>${episodeLinks || episodePicker}</section>` : ''}
@@ -868,6 +905,8 @@
         video.closest('.native-player')?.querySelector('.native-error')?.setAttribute('hidden', '');
         if (typeof window.CineZeroNative?.setSource === 'function') {
           window.CineZeroNative.setSource(video, nextUrl, { autoPlay: wasPlaying, resumeAt });
+        } else if(isProtectedMp4Source(nextUrl)){
+          fallbackMp4Source(video,nextUrl,resumeAt,wasPlaying);
         } else {
           const sourceEl = video.querySelector('source');
           if (sourceEl) sourceEl.src = nextUrl;
@@ -906,7 +945,10 @@
       video.addEventListener('timeupdate', () => { if (video.currentTime - lastSaved > 5) { const p = store.get('cinezero_progress', {}); p[watchKey] = Math.floor(video.currentTime); store.set('cinezero_progress', p); lastSaved = video.currentTime; } });
       video.addEventListener('play', () => { if (!IS_FILE_PREVIEW && !driveTest) fetch('/api/view', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug }) }).catch(() => {}); });
       if (useStandalone) window.CineZeroNative.connect(video.closest('.native-player'));
-      else attachSubtitles(video, slug, episodeNumber);
+      else {
+        if(isProtectedMp4Source(source))fallbackMp4Source(video,source);
+        attachSubtitles(video, slug, episodeNumber);
+      }
     }
   }
 

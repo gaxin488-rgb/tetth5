@@ -4,6 +4,25 @@
   const hlsInstances = new WeakMap();
   const lastTicketRetry = new WeakMap();
   const nativeRetryInstalled = new WeakSet();
+  const mp4Pending = new WeakMap();
+  const sourceVersion = new WeakMap();
+  const isProtectedMp4 = url => {
+    try {
+      const u=new URL(url,location.href),path=decodeURIComponent(u.pathname);
+      return u.origin===location.origin && (/^\/api\/native-(?:drive|series)\/.+\.mp4$/i.test(path)||path==='/_drive-test/video.mp4'||/^\/media\/.+\.(?:mp4|m4v)$/i.test(path));
+    }catch{return false;}
+  };
+  async function mp4Ticket(url) {
+    const original=new URL(url,location.href);
+    const endpoint='/api/mp4-ticket?path='+encodeURIComponent(original.pathname);
+    const get=()=>fetch(endpoint,{method:'POST',credentials:'same-origin',cache:'no-store'});
+    let result=await get();
+    if(result.status===401) {await refreshViewer();result=await get();}
+    if(!result.ok) throw Error('mp4_ticket_failed');
+    const value=await result.json(),signed=new URL(value.url,location.href);
+    if(signed.origin!==original.origin||signed.pathname!==original.pathname) throw Error('invalid_mp4_ticket');
+    return signed.pathname+signed.search;
+  }
   const isProtectedHls = url => {
     try { const u = new URL(url,location.href); return u.origin===location.origin && /^\/api\/native-hls\//.test(u.pathname); }
     catch {return false;}
@@ -43,22 +62,26 @@
     }
   }
   async function setSource(video, url, { autoPlay = false, resumeAt = 0 } = {}) {
-    if (!video || !url) return;
+    if (!video || !url) return false;
     destroyHls(video);
+    const version=(sourceVersion.get(video)||0)+1;
+    sourceVersion.set(video,version);
     video.dataset.mediaSrc = url;
+    const current=()=>video.isConnected&&sourceVersion.get(video)===version;
     const applyResume = () => {
+      if(!current())return;
       if (resumeAt > 2 && Number.isFinite(video.duration) && resumeAt < video.duration - 5) {
         video.currentTime = resumeAt;
       }
       if (autoPlay) video.play().catch(() => {});
     };
     if (!isHlsUrl(url) || isAppleNativeHls(video)) {
-      if(isProtectedHls(url) && isAppleNativeHls(video) && !nativeRetryInstalled.has(video)) {
+      if((isProtectedMp4(url)||(isProtectedHls(url)&&isAppleNativeHls(video))) && !nativeRetryInstalled.has(video)) {
         nativeRetryInstalled.add(video);
         video.addEventListener('error',event=>{
           const src=video.dataset.mediaSrc;
           const now=Date.now();
-          if(!isProtectedHls(src)||now-(lastTicketRetry.get(video)||0)<=60000) return;
+          if(!(isProtectedMp4(src)||(isProtectedHls(src)&&isAppleNativeHls(video)))||now-(lastTicketRetry.get(video)||0)<=60000) return;
           event.stopImmediatePropagation();
           lastTicketRetry.set(video,now);
           const position=video.currentTime||0,playing=!video.paused;
@@ -67,16 +90,28 @@
           }).catch(()=>video.dispatchEvent(new Event('error')));
         },true);
       }
-      const sourceEl = video.querySelector('source');
-      if (sourceEl) sourceEl.src = url;
-      video.src = url;
-      video.load();
-      if (resumeAt > 2 || autoPlay) video.addEventListener('loadedmetadata', applyResume, { once: true });
-      return;
+      const load=(actual)=>{
+        if(!current())return false;
+        const sourceEl=video.querySelector('source');
+        if(sourceEl)sourceEl.src=actual;
+        if(resumeAt>2||autoPlay)video.addEventListener('loadedmetadata',applyResume,{once:true});
+        video.src=actual;
+        video.load();
+        return true;
+      };
+      if(isProtectedMp4(url)){
+        const pending=mp4Ticket(url).then(load).catch(()=>{
+          if(current())video.dispatchEvent(new Event('error'));
+          return false;
+        });
+        mp4Pending.set(video,pending);
+        return pending;
+      }
+      return load(url);
     }
     try {
       const Hls = await loadHlsLib();
-      if (!video.isConnected || video.dataset.mediaSrc !== url) return;
+      if (!current()) return false;
       if (Hls && Hls.isSupported()) {
         video.removeAttribute('src');
         const hls = new Hls({ enableWorker: true, maxBufferLength: 30, maxMaxBufferLength: 60 });
@@ -161,7 +196,7 @@
     trackEl?.addEventListener('error',()=>{root.dataset.captions='false';redraw()});
     let pending=false, timer=0, generation=0;
     const initialSource=video.dataset.mediaSrc || video.getAttribute('src');
-    if (initialSource && isHlsUrl(initialSource)) {
+    if (initialSource && (isHlsUrl(initialSource)||isProtectedMp4(initialSource))) {
       setSource(video, initialSource);
     }
     const notice=(text)=>{(err.querySelector('p')||err).textContent=text;err.hidden=false;};
@@ -172,7 +207,10 @@
       clearTimeout(timer);
       if (video.readyState<2 || retry) notice(retry ? 'Đang thử tải lại video…' : 'Đang tải video…');
       const currentSrc = video.dataset.mediaSrc || video.getAttribute('src') || initialSource;
-      if (retry || video.error) {
+      let ready=Promise.resolve(true);
+      if (isProtectedMp4(currentSrc)) {
+        ready=(retry||video.error)?setSource(video,currentSrc,{resumeAt:video.currentTime||0}):mp4Pending.get(video)||setSource(video,currentSrc);
+      } else if (retry || video.error) {
         if (currentSrc && isHlsUrl(currentSrc)) {
           const resumeAt=video.currentTime||0;
           if(isProtectedHls(currentSrc)) refreshViewer().then(()=>{
@@ -195,7 +233,11 @@
         notice('Nguồn video chưa phản hồi. Bấm Phát để thử lại.');
       };
       timer=setTimeout(fail,11000);
-      video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;scheduleHide();}).catch(fail);
+      ready.then(ok=>{
+        if(turn!==generation||!pending||!root.isConnected)return;
+        if(ok===false){fail();return;}
+        return video.play().then(()=>{if(turn!==generation)return;clear();err.hidden=true;scheduleHide();});
+      }).catch(fail);
     };
     const toggle=()=>{
       if (!video.paused || pending) {generation++;clear();video.pause();err.hidden=true;return;}

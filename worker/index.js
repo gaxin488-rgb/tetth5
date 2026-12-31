@@ -1,6 +1,7 @@
 import driveTest from "./drive-test.mjs";
 import handleNativeHls from "./hls-drive.mjs";
 import { guardVideoRequest } from "./video-bulk-guard.mjs";
+import { createMp4Ticket, guardMp4Ticket, isMp4TicketEndpoint } from "./mp4-session-tickets.mjs";
 import { guardMediaHotlink, isProtectedMediaPath, issueViewerCookie, privateMediaResponse } from "./media-hotlink-guard.mjs";
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
@@ -48,6 +49,9 @@ export default {
     try {
       const hotlink = await guardMediaHotlink(request,env,url);
       if (hotlink) return hotlink;
+      if(isMp4TicketEndpoint(url.pathname)) return createMp4Ticket(request,env,url);
+      const mp4Grant = await guardMp4Ticket(request,env,url);
+      if(mp4Grant) return mp4Grant;
       const videoGuard = await guardVideoRequest(request,env,url.pathname);
       if (videoGuard.response) return videoGuard.response;
       request=videoGuard.request;

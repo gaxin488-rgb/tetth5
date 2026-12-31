@@ -35,6 +35,7 @@
     "VIDEO_BULK_GUARD_MODE": "enforce",
     "MEDIA_HOTLINK_MODE": "enforce",
     "HLS_SESSION_TICKETS": "enforce",
+    "MP4_SESSION_TICKETS": "enforce",
     "SITE_NAME": "CineZero",
     "ADMIN_UPLOAD_LIMIT_MB": "95",
     "R2_STORAGE_LIMIT_GB": "9",
