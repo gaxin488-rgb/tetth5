@@ -10,6 +10,21 @@
   const cardSelector = '.cinema-card[data-cz-backdrop]';
   let focused = null, timer = 0, artwork = null, neighbors = [], revision = 0;
   const rect = el => el.getBoundingClientRect();
+  const HOVER_DELAY_MS=35, CACHE_LIMIT=4, CACHE_PIXELS=6000000;
+  const decodedBackdrops=new Map();
+  function cacheImage(url,img){
+    const pixels=img.naturalWidth*img.naturalHeight;
+    if(pixels>CACHE_PIXELS)return;
+    decodedBackdrops.delete(url);
+    decodedBackdrops.set(url,img);
+    let total=0;
+    for(const value of decodedBackdrops.values())total+=value.naturalWidth*value.naturalHeight;
+    while(decodedBackdrops.size>CACHE_LIMIT||total>CACHE_PIXELS){
+      const [key,value]=decodedBackdrops.entries().next().value;
+      total-=value.naturalWidth*value.naturalHeight;
+      decodedBackdrops.delete(key);
+    }
+  }
 
   function clear() {
     revision++;
@@ -31,70 +46,88 @@
     focused = null;
   }
 
-  function setGeometry(card, wrap) {
-    const r = rect(wrap), parent = rect(card.parentElement);
-    const left = Math.max(10,parent.left + 3), right = Math.min(document.documentElement.clientWidth - 10,parent.right - 3);
-    const available = right-left;
-    if (r.width < 90 || available < r.width * 1.3) return false;
-    const w = Math.min(560, r.width*2.65, available);
-    const h = w*9/16;
-    const x = Math.max(left,Math.min(r.left+r.width/2-w/2,right-w))-r.left;
-    const y = (r.height-h)/2;
-    card.style.setProperty('--cz-focus-x',x+'px');
-    card.style.setProperty('--cz-focus-y',y+'px');
-    card.style.setProperty('--cz-focus-w',w+'px');
-    card.style.setProperty('--cz-focus-h',h+'px');
-    return true;
+  function geometry(card,wrap){
+    const r=rect(wrap),parent=rect(card.parentElement);
+    const left=Math.max(10,parent.left+3),right=Math.min(document.documentElement.clientWidth-10,parent.right-3);
+    const available=right-left;
+    if(r.width<90||available<r.width*1.3)return null;
+    const w=Math.min(560,r.width*2.65,available),h=w*9/16;
+    const x=Math.max(left,Math.min(r.left+r.width/2-w/2,right-w))-r.left;
+    return {x,y:(r.height-h)/2,w,h};
   }
 
-  function focus(card) {
-    if (!desktop.matches || !card || card === focused || !app.contains(card)) return;
+  function focus(card){
+    if(!desktop.matches||!card||card===focused||!app.contains(card))return;
     clear();
-    const wrap=card.querySelector('.poster-wrap');
-    const link=wrap?.querySelector('.cz-poster-media');
-    if (!wrap || !link) return;
-    // Record the hovered card even if it cannot supply a backdrop, so a
-    // failed or absent image never repeatedly starts loading on mousemove.
+    const wrap=card.querySelector('.poster-wrap'),link=wrap?.querySelector('.cz-poster-media');
+    if(!wrap||!link)return;
     focused=card;
-    const thisRevision=revision;
-    const backdrop=card.dataset.czBackdrop;
+    const thisRevision=revision,backdrop=card.dataset.czBackdrop;
     const poster=link.querySelector('[data-cz-poster-image]');
-    if (!backdrop || backdrop===poster?.getAttribute('src') || !setGeometry(card,wrap)) return;
-    // Do not download all backdrops up front. A deliberate hover loads just one.
+    if(!backdrop||backdrop===poster?.getAttribute('src'))return;
+    const current=()=>revision===thisRevision&&focused===card&&card.isConnected&&desktop.matches;
+    function show(img){
+      if(!current()||artwork!==img)return;
+      requestAnimationFrame(()=>{
+        if(!current()||artwork!==img)return;
+        // Batch layout reads before class/style writes. On large catalogues
+        // only inspect a bounded set around the card, never the entire grid.
+        const g=geometry(card,wrap);if(!g)return;
+        const r=rect(card),siblings=card.parentElement.children;
+        const index=Array.prototype.indexOf.call(siblings,card);
+        for(let i=Math.max(0,index-12);i<Math.min(siblings.length,index+13);i++){
+          const sibling=siblings[i];
+          if(sibling===card||!sibling.matches(cardSelector))continue;
+          const n=rect(sibling);
+          if(Math.abs(n.left-r.left)<r.width*3.2&&Math.abs(n.top-r.top)<r.height*1.15)neighbors.push(sibling);
+        }
+        card.style.setProperty('--cz-focus-x',g.x+'px');
+        card.style.setProperty('--cz-focus-y',g.y+'px');
+        card.style.setProperty('--cz-focus-w',g.w+'px');
+        card.style.setProperty('--cz-focus-h',g.h+'px');
+        card.parentElement.classList.add('cz-focus-shelf');
+        for(const neighbor of neighbors)neighbor.classList.add('cz-card-dimmed');
+        card.classList.add('cz-card-focused','cz-card-wide');
+      });
+    }
+    const cached=decodedBackdrops.get(backdrop);
+    if(cached){
+      cacheImage(backdrop,cached);
+      artwork=cached;
+      link.insertBefore(cached,link.querySelector('.poster-play'));
+      show(cached);
+      return;
+    }
+    // A brief intent delay avoids downloading every card when sweeping
+    // across a row. Only the hovered image receives high fetch priority.
     timer=setTimeout(()=>{
-      if (revision!==thisRevision || focused!==card || !card.isConnected || !desktop.matches) return;
+      if(!current())return;
       const img=new Image();
       artwork=img;
       img.className='cz-focus-backdrop';
       img.alt='';
       img.setAttribute('aria-hidden','true');
       img.decoding='async';
+      img.fetchPriority='high';
       img.onload=()=>{
-        if (revision!==thisRevision || focused!==card || artwork!==img || !card.isConnected) return;
-        // No portrait zoom fallback: stay normal until a wide image is ready.
-        if (!img.naturalHeight || img.naturalWidth/img.naturalHeight<1.45) {
-          img.remove(); artwork=null; return;
+        if(!current()||artwork!==img)return;
+        if(!img.naturalHeight||img.naturalWidth/img.naturalHeight<1.45){
+          img.remove();artwork=null;return;
         }
-        if (!setGeometry(card,wrap)) return;
-        requestAnimationFrame(()=>{
-          if (revision!==thisRevision || focused!==card || artwork!==img || !card.isConnected) return;
-          card.parentElement.classList.add('cz-focus-shelf');
-          const r=rect(card);
-          // Dim nearby cards only once the actual landscape artwork is ready.
-          for (const sibling of card.parentElement.children) {
-            if (sibling===card || !sibling.matches(cardSelector)) continue;
-            const n=rect(sibling);
-            if (Math.abs(n.left-r.left)<r.width*3.2 && Math.abs(n.top-r.top)<r.height*1.15)
-              neighbors.push(sibling);
-          }
-          for (const neighbor of neighbors) neighbor.classList.add('cz-card-dimmed');
-          card.classList.add('cz-card-focused','cz-card-wide');
-        });
+        const ready=()=>{
+          if(!current()||artwork!==img)return;
+          cacheImage(backdrop,img);
+          show(img);
+        };
+        // Decode before revealing the backdrop so the animation cannot
+        // compete with a first large raster decode.
+        if(typeof img.decode==='function')img.decode().then(ready,ready);
+        else ready();
       };
       img.onerror=()=>{if(artwork===img){img.remove();artwork=null;}};
       link.insertBefore(img,link.querySelector('.poster-play'));
       img.src=backdrop;
-    },100);
+    },HOVER_DELAY_MS);
   }
 
   function handlePointer(event){
