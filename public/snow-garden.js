@@ -34,6 +34,8 @@ export function createSnowModel(width,height){
     if(!held)return;
     const b=held;held=null;
     if(snap(b))return;
+    // Rolling on the snowbank places the ball; lift it first to toss.
+    if(b.y>=floor-b.r-6){vx=0;vy=0;}
     b.vx=clamp(vx,-260,260);b.vy=clamp(vy,-160,180);b.rest=false;
   }
   function step(dt){

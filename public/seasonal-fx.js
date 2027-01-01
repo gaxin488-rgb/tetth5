@@ -1,4 +1,4 @@
-import {createSnowGarden} from "./snow-garden.js?v=1-winter-play";
+import {createSnowGarden} from "./snow-garden.js?v=2-winter-play";
 /* CineZero seasonal atmosphere: original, dependency-free canvas.
    Inspired by natural-falling-effect and tsParticles. One transparent,
    pointer-free canvas with tiny reusable sprites, automatically by season. */
