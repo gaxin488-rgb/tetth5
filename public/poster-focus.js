@@ -72,7 +72,7 @@
       img.onload=()=>{
         if (revision!==thisRevision || focused!==card || artwork!==img || !card.isConnected) return;
         // No portrait zoom fallback: stay normal until a wide image is ready.
-        if (!img.naturalHeight || img.naturalWidth/img.naturalHeight<1.2) {
+        if (!img.naturalHeight || img.naturalWidth/img.naturalHeight<1.45) {
           img.remove(); artwork=null; return;
         }
         if (!setGeometry(card,wrap)) return;
