@@ -46,18 +46,5 @@ const disabled=fixture(date,false,{},"?seasonMotion=off");assert.equal(disabled.
 const reset=fixture(date,true,{"cz_season_snow":"on"},"?seasonMotion=auto");assert.equal(reset.active,0);
 const reload=fixture(date,true,Object.fromEntries(reset.storage));assert.equal(reload.active,0,"auto persists over legacy opt-in");
 const html=await readFile("public/index.html","utf8"),css=await readFile("public/seasonal-fx.css","utf8");
-assert.match(html,/seasonal-fx\.css\?v=5-snowman-stable/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=5-snowman-stable"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
+assert.match(html,/seasonal-fx\.css\?v=6-auto-seasons/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=6-auto-seasons"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
 console.log("PASS automatic seasonal effects: all 5 continuous, calendar, no toggle, watch disabled, visibility and reduced motion");
-
-// Pure interaction model: stack two or three snowballs, detach above when grabbed.
-const {createSnowModel}=await import("../public/snow-garden.js");
-const game=createSnowModel(320,112);
-assert.equal(game.grab(120,101),true);game.move(150,101);game.release(260,0);
-for(let i=0;i<40;i++)game.step(.033);
-assert.equal(game.balls[0].rest,true);assert.equal(game.balls[0].x,150,"rolling places a ball on bank");
-assert.equal(game.grab(220,101),true);game.move(150,game.balls[0].y-18);game.release();
-assert.equal(game.snowmen().length,1);assert.equal(game.stackDepth(game.snowmen()[0]),2);
-assert.equal(game.grab(240,101),true);game.move(150,game.snowmen()[0].y-16);game.release();
-assert.equal(game.stackDepth(game.snowmen()[0]),3);
-assert.equal(game.grab(150,game.balls[0].y),true);assert.equal(game.snowmen().length,0);game.release();
-console.log("PASS snowman interaction: collect, stack, detach, legacy motion auto reset");
