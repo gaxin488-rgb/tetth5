@@ -7,8 +7,8 @@ for(const [date,want] of [
   ["2027-01-31T17:00:00Z","spring"],["2027-04-30T17:00:00Z","summer"],
   ["2027-08-31T17:00:00Z","autumn"],["2027-11-30T17:00:00Z","winter"]
 ])assert.equal(seasonForDate(new Date(date)),want,date);
-for(const route of ["","#home","#home/2","#browse/movie","#genres","#favorites","#search/test"])assert.ok(seasonalRouteAllowed(route),route);
-for(const route of ["#watch/demo","#movie/demo","#detail/demo","#admin","#app"])assert.equal(seasonalRouteAllowed(route),false,route);
+for(const route of ["","#home","#home/2","#browse/movie","#genres","#favorites","#search/test","#movie/demo","#detail/demo","#app"])assert.ok(seasonalRouteAllowed(route),route);
+for(const route of ["#watch/demo","#admin"])assert.equal(seasonalRouteAllowed(route),false,route);
 function fixture(reduced=false,kindDate="2027-05-03T00:00:00Z"){
  const frames=new Map(),events=new Map(),docEvents=new Map();let next=0,active=0,draws=0;
  const motion={matches:reduced,addEventListener:(name,fn)=>events.set("motion",fn)};
@@ -37,7 +37,15 @@ snow.events.get("button:click")();assert.equal(snow.active,0);assert.equal(snow.
 snow.events.get("button:click")();assert.equal(snow.active,1);snow.doc.hidden=true;snow.docEvents.get("visibilitychange")();assert.equal(snow.active,0);
 snow.doc.hidden=false;snow.docEvents.get("visibilitychange")();assert.equal(snow.active,1);
 snow.route("#watch/demo");assert.equal(snow.active,0);assert.equal(snow.button.hidden,true);
+const reducedSnow=fixture(true,"2027-01-01T00:00:00Z");
+assert.equal(reducedSnow.active,0,"reduced motion default off");
+assert.equal(reducedSnow.button.hidden,false,"button remains visible");
+assert.equal(reducedSnow.button.attrs["aria-pressed"],"false");
+reducedSnow.events.get("button:click")();assert.equal(reducedSnow.active,1,"explicit opt-in");
+assert.equal(reducedSnow.doc.body.dataset.czSnowOptIn,"true");
+reducedSnow.tick(0);reducedSnow.tick(6000);assert.equal(reducedSnow.active,1);
+reducedSnow.events.get("button:click")();assert.equal(reducedSnow.active,0);
 const html=await readFile("public/index.html","utf8"),css=await readFile("public/seasonal-fx.css","utf8");
-assert.match(html,/seasonal-fx\.css\?v=2-snow/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=2-snow"/);
+assert.match(html,/seasonal-fx\.css\?v=3-snow-visible/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=3-snow-visible"/);
 assert.match(css,/pointer-events:none!important/);assert.match(css,/prefers-reduced-motion:reduce/);
 console.log("PASS seasonal effects: Vietnam calendar boundaries, 5 visual themes, browse-only, pagination, finite non-winter motion, continuous snow toggle, hidden tab, reduced motion, assets");

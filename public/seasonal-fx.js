@@ -8,7 +8,7 @@ const SEASONS=Object.freeze({
   autumn:{colors:["#d99a5b","#ecb66f","#e5a66c","#c77c62"],speed:42,size:4.7},
   winter:{colors:["#e9f6ff","#b7e1f7","#c6dcff","#f4f8ff"],speed:29,size:3.1}
 });
-const BROWSE_ROUTES=new Set(["home","browse","genres","favorites","search"]);
+const BROWSE_ROUTES=new Set(["home","browse","genres","favorites","search","movie","detail","app"]);
 export function seasonForDate(date=new Date()) {
   // Calendar in Vietnam, independent of the device timezone.
   const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Ho_Chi_Minh",month:"numeric",day:"numeric"}).formatToParts(date);
@@ -89,24 +89,26 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
   if(!doc.body||!win.matchMedia||!win.requestAnimationFrame)return;
   const motion=win.matchMedia("(prefers-reduced-motion: reduce)");
   const app=doc.getElementById?.("app");
-  let canvas=null,raf=0,route=null,running=false,snowEnabled=true,toggle=null;
-  try { snowEnabled=win.localStorage?.getItem("cz_season_snow")!=="off"; } catch {}
+  let canvas=null,raf=0,route=null,running=false,snowPreference="auto",toggle=null;
+  try { const saved=win.localStorage?.getItem("cz_season_snow");if(saved==="on"||saved==="off")snowPreference=saved; } catch {}
+  const snowEnabled=()=>snowPreference==="on"||(snowPreference==="auto"&&!motion.matches);
+  const eligible=()=>seasonalRouteAllowed(win.location.hash)&&!app?.querySelector?.(".watch-page");
   const actions=doc.querySelector?.(".header-actions");
   if(actions){
     toggle=doc.createElement("button");toggle.type="button";toggle.className="cz-snow-toggle";toggle.hidden=true;
     toggle.innerHTML='<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9 5.5 12 8l3-2.5M9 18.5 12 16l3 2.5M4.8 10.7l3.7-.8-.8-3.6M19.2 13.3l-3.7.8.8 3.6M4.8 13.3l3.7.8-.8 3.6M19.2 10.7l-3.7-.8.8-3.6"/></svg>';
     toggle.addEventListener("click",()=>{
-      snowEnabled=!snowEnabled;
-      try{win.localStorage?.setItem("cz_season_snow",snowEnabled?"on":"off");}catch{}
+      snowPreference=snowEnabled()?"off":"on";
+      try{win.localStorage?.setItem("cz_season_snow",snowPreference);}catch{}
       update(true);
     });
     actions.prepend(toggle);
   }
   function updateToggle(kind){
     if(!toggle)return;
-    toggle.hidden=!isSnowSeason(kind)||motion.matches;
-    toggle.setAttribute("aria-pressed",String(snowEnabled));
-    const label=snowEnabled?"Tắt tuyết rơi":"Bật tuyết rơi";
+    toggle.hidden=!isSnowSeason(kind);
+    toggle.setAttribute("aria-pressed",String(snowEnabled()));
+    const label=snowEnabled()?"Tắt tuyết rơi":"Bật tuyết rơi";
     toggle.setAttribute("aria-label",label);toggle.title=label;
   }
   const duration=4600; // Non-winter seasonal entrances remain short.
@@ -137,7 +139,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
     let begin=null,last=-Infinity;running=true;
     const frame=ts=>{
       raf=0;
-      if(!running||doc.hidden||motion.matches||!seasonalRouteAllowed(win.location.hash)){stop();return;}
+      if(!running||doc.hidden||!eligible()||(snow?!snowEnabled():motion.matches)){stop();return;}
       if(begin===null)begin=ts;
       const elapsed=ts-begin;
       if(!snow&&elapsed>=duration){stop();return;}
@@ -155,22 +157,25 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
   }
   function update(force=false){
     const hash=win.location.hash||"#home";
-    if(!seasonalRouteAllowed(hash)){
-      stop();delete doc.body.dataset.czSeason;route=null;updateToggle(null);return;
+    if(!eligible()){
+      stop();delete doc.body.dataset.czSeason;delete doc.body.dataset.czSnowOptIn;route=null;updateToggle(null);return;
     }
     const season=seasonForDate(now());
-    doc.body.dataset.czSeason=season;updateToggle(season);
-    // Start after the real catalogue is ready, not over its loading skeleton.
-    if(app?.getAttribute("aria-busy")==="true"){stop();route=null;return;}
+    doc.body.dataset.czSeason=season;
+    if(isSnowSeason(season)&&snowPreference==="on")doc.body.dataset.czSnowOptIn="true";
+    else delete doc.body.dataset.czSnowOptIn;
+    updateToggle(season);
+    // Persistent snow begins immediately; short seasonal entrances wait for the catalogue.
+    if(!isSnowSeason(season)&&app?.getAttribute("aria-busy")==="true"){stop();route=null;return;}
     // Navigation to a different section gives a brief seasonal entrance.
     // Pagination within the same section does not restart the particles.
     const section=hash.replace(/^#/,"").split("/")[0]||"home",key=section+":"+season;
     if(route===key&&!force)return;
-    route=key;stop();if(!motion.matches&&!doc.hidden&&(!isSnowSeason(season)||snowEnabled))launch(season);
+    route=key;stop();if(!doc.hidden&&(isSnowSeason(season)?snowEnabled():!motion.matches))launch(season);
   }
   win.addEventListener("hashchange",()=>update());
   if(app&&typeof win.MutationObserver==="function"){
-    new win.MutationObserver(()=>update()).observe(app,{attributes:true,attributeFilter:["aria-busy"]});
+    new win.MutationObserver(()=>update()).observe(app,{attributes:true,attributeFilter:["aria-busy"],childList:true});
   }
   win.addEventListener("resize",()=>{if(running){stop();if(isSnowSeason(doc.body.dataset.czSeason))update(true);}},{passive:true});
   doc.addEventListener("visibilitychange",()=>{if(doc.hidden)stop();else update(isSnowSeason(doc.body.dataset.czSeason));});
