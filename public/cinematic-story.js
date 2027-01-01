@@ -55,7 +55,7 @@
     hero.prepend(canvas);
     hero.append(skip);
     hero.classList.add('cz-story-hero');
-    state = {hero,track,canvas,ctx,skip,w:0,h:0,dpr:0,travel:0,last:-1};
+    state = {hero,track,canvas,ctx,skip,w:0,h:0,dpr:0,travel:0,last:-1,lastPaint:-Infinity,painted:-1};
     if (typeof ResizeObserver === 'function') {
       state.sizeObserver = new ResizeObserver(() => schedule(true));
       state.sizeObserver.observe(hero);
@@ -79,7 +79,7 @@
       s.canvas.width=Math.max(1,Math.round(w*dpr));
       s.canvas.height=Math.max(1,Math.round(h*dpr));
       s.ctx.setTransform(dpr,0,0,dpr,0,0);
-      s.last=-1;
+      s.last=-1;s.painted=-1;s.lastPaint=-Infinity;
     }
     return true;
   }
@@ -131,7 +131,7 @@
       ctx.beginPath();ctx.moveTo(x+sx*len,y);ctx.lineTo(x,y);ctx.lineTo(x,y+sy*len);ctx.stroke();
     }
   }
-  function render() {
+  function render(ts=performance.now()) {
     raf=0;
     if (scanNeeded) {scanNeeded=false;scan();if(state) dimensions(state);}
     if(!state || reduced.matches || !isHome() || !state.hero.isConnected) return;
@@ -140,13 +140,18 @@
     const rect=s.track.getBoundingClientRect();
     if (rect.bottom<0 || rect.top>window.innerHeight) return;
     const p=clamp((8-rect.top)/(s.travel||Math.min(s.h*.75,300)));
-    if (Math.abs(s.last-p)<.0008) return;
-    s.last=p;
-    s.hero.style.setProperty('--cz-story-zoom',(1.15-.15*ease(p)).toFixed(4));
-    s.hero.style.setProperty('--cz-story-light',(18+64*ease(p)).toFixed(2)+'%');
-    s.hero.style.setProperty('--cz-story-post',(8*ease(p)).toFixed(2)+'px');
-    s.track.dataset.storyProgress=p.toFixed(4);
-    paint(s,p);
+    if(Math.abs(s.last-p)>=.0008){
+      s.last=p;
+      s.hero.style.setProperty('--cz-story-zoom',(1.15-.15*ease(p)).toFixed(4));
+      s.hero.style.setProperty('--cz-story-light',(18+64*ease(p)).toFixed(2)+'%');
+      s.hero.style.setProperty('--cz-story-post',(8*ease(p)).toFixed(2)+'px');
+      s.track.dataset.storyProgress=p.toFixed(4);
+    }
+    if(Math.abs(s.painted-p)<.0008)return;
+    // Keep CSS motion synchronous with scrolling; cap the elaborate canvas
+    // redraw to ~30 fps and always paint the final progress after a fast scroll.
+    if(ts-s.lastPaint<32){schedule();return;}
+    paint(s,p);s.painted=p;s.lastPaint=ts;
   }
   function schedule(rescan=false) {
     if(rescan) scanNeeded=true;
@@ -158,7 +163,8 @@
   if(reduced.addEventListener) reduced.addEventListener('change',()=>schedule(true));
   else reduced.addListener?.(()=>schedule(true));
   if(typeof MutationObserver==='function') new MutationObserver(records=>{
-    if(records.some(r=>r.addedNodes.length||r.removedNodes.length))schedule(true);
+    const relevant=node=>node?.matches?.('.cinema-home,.cinema-feature,.cz-story-track')||node?.querySelector?.('.cinema-feature');
+    if(records.some(r=>r.target===app||[...r.addedNodes,...r.removedNodes].some(relevant)))schedule(true);
   }).observe(app,{childList:true,subtree:true});
   schedule(true);
 })();

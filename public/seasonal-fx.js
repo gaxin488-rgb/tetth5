@@ -108,7 +108,10 @@ function drawParticle(ctx,p,kind,w,h,t,fade,pointer,ts){
 export function startSeasonalEffects(win=window,doc=document,now=()=>new Date()){
   if(!doc.body||!win.matchMedia||!win.requestAnimationFrame)return;
   const motion=win.matchMedia("(prefers-reduced-motion: reduce)"),app=doc.getElementById?.("app");
-  let canvas=null,raf=0,route=null,running=false,preference="auto",pointer=null,priorityUntil=0;
+  let canvas=null,raf=0,route=null,running=false,preference="auto",pointer=null,priorityUntil=0,initialReady=false,initialPending=false;
+  const contentBusy=()=>app?.getAttribute?.("aria-busy")==="true";
+  const clock=event=>win.performance?.now?.()??event?.timeStamp??0;
+  function hold(ms,event){priorityUntil=Math.max(priorityUntil,clock(event)+ms);}
   // Respect OS accessibility settings. Preserve a previous explicit opt-in
   // (including the former snow button) without rendering a new menu control.
   // A direct link ?seasonMotion=on/off is optional and persists per browser.
@@ -150,7 +153,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
       if(begin===null)begin=ts;
       // Freeze the existing particles instead of clearing them or painting
       // another full-screen canvas during the short backdrop animation.
-      if(ts<priorityUntil){
+      if(ts<priorityUntil||contentBusy()){
         if(pausedAt===null)pausedAt=ts;
         raf=win.requestAnimationFrame(frame);return;
       }
@@ -174,15 +177,28 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
     doc.body.dataset.czSeason=season;
     if(holiday)doc.body.dataset.czHoliday=holiday;else delete doc.body.dataset.czHoliday;
     if(preference==="on")doc.body.dataset.czSeasonMotionOptIn="true";else delete doc.body.dataset.czSeasonMotionOptIn;
+    // The first visible catalogue takes priority over canvas/sprite setup.
+    if(contentBusy()){if(running)stop();route=null;return;}
+    if(!initialReady&&!doc.hidden&&allowed()){
+      if(!initialPending){
+        const begin=()=>{initialPending=false;if(contentBusy())return;initialReady=true;update(true);};
+        if(typeof win.requestIdleCallback==='function'){initialPending=true;win.requestIdleCallback(begin,{timeout:900});}
+        else if(typeof win.setTimeout==='function'){initialPending=true;win.setTimeout(begin,180);}
+        else initialReady=true;
+      }
+      if(!initialReady)return;
+    }
     // Keep the same canvas between library pages; do not restart for scroll/pagination.
     if(route===key&&!force&&running)return;
     if(route===key&&!force&&!allowed())return;
     route=key;stop();if(!doc.hidden&&allowed())launch(season,holiday);
   }
-  doc.addEventListener('cz-backdrop-priority',event=>{
-    priorityUntil=Math.max(priorityUntil,(win.performance?.now?.()??event.timeStamp??0)+280);
-  });
-  win.addEventListener("hashchange",()=>{priorityUntil=0;update();});
+  doc.addEventListener('cz-backdrop-priority',event=>hold(280,event));
+  // Capturing catches both page scroll and horizontal poster rails. Keep the
+  // last visible canvas frame and resume shortly after input settles.
+  for(const type of ['wheel','scroll','touchmove'])
+    win.addEventListener(type,event=>hold(160,event),{passive:true,capture:true});
+  win.addEventListener("hashchange",event=>{hold(180,event);update();});
   win.addEventListener("pointermove",e=>{
     if(e.pointerType!=="touch"&&running&&isSnowSeason(doc.body.dataset.czSeason))
       pointer={x:e.clientX,y:e.clientY,time:win.performance?.now?.()??e.timeStamp};

@@ -9,19 +9,22 @@ for(const [date,want] of [
 ])assert.equal(seasonForDate(new Date(date)),want,date);
 for(const route of ["","#home","#home/2","#browse/movie","#genres","#favorites","#search/test","#movie/demo","#detail/demo","#app"])assert.ok(seasonalRouteAllowed(route),route);
 for(const route of ["#watch/demo","#admin"])assert.equal(seasonalRouteAllowed(route),false,route);
-function fixture(date,reduced=false,stored={},query=""){
- const frames=new Map(),events=new Map(),docEvents=new Map();let next=0,active=0,draws=0,buttons=0,canvases=[];
+function fixture(date,reduced=false,stored={},query="",simulateBusy=false){
+ const frames=new Map(),events=new Map(),docEvents=new Map();let next=0,active=0,draws=0,buttons=0,canvases=[],busy=simulateBusy,idle=null;
  const motion={matches:reduced,addEventListener:(name,fn)=>events.set("motion",fn)};
  const ctx=new Proxy({}, {get:(o,k)=>o[k]??(()=>{if(k==="drawImage")draws++;if(k==="createRadialGradient")return {addColorStop(){}};})});
  const storage=new Map(Object.entries(stored));
  const body={dataset:{},append:c=>{active++;canvases.push(c)}};
- const doc={body,hidden:false,addEventListener:(n,f)=>docEvents.set(n,f),
+ const app={getAttribute:()=>busy?'true':null,querySelector:()=>null};
+ const doc={body,hidden:false,getElementById:()=>app,addEventListener:(n,f)=>docEvents.set(n,f),
   createElement:kind=>{if(kind==="button")buttons++;return {kind,attrs:{},getContext:()=>ctx,setAttribute(n,v){this.attrs[n]=v},remove(){active--;}};}};
  const win={innerWidth:1366,innerHeight:768,devicePixelRatio:2,location:{hash:"#home",href:"https://example.test/"+query+"#home"},matchMedia:()=>motion,
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
   requestAnimationFrame(fn){frames.set(++next,fn);return next;},cancelAnimationFrame(id){frames.delete(id);},addEventListener:(n,f)=>events.set(n,f),setInterval(){}};
+ if(simulateBusy)win.requestIdleCallback=fn=>{idle=fn;return 1;};
+ if(simulateBusy)win.MutationObserver=class{constructor(fn){events.set('mutation',fn)}observe(){}};
  startSeasonalEffects(win,doc,()=>new Date(date));
- return {doc,win,motion,frames,events,docEvents,canvases,storage,get active(){return active;},get draws(){return draws;},get buttons(){return buttons;},
+ return {doc,win,motion,frames,events,docEvents,canvases,storage,get active(){return active;},get draws(){return draws;},get buttons(){return buttons;},finishLoad(){busy=false;events.get('mutation')();},idle(){const fn=idle;idle=null;fn?.();},
   tick(ts){const current=[...frames];frames.clear();for(const [,fn] of current)fn(ts);},route(hash){win.location.hash=hash;events.get("hashchange")();}};
 }
 const dates=[["2027-01-01T00:00:00Z","newyear"],["2027-03-03T00:00:00Z","spring"],["2027-06-01T00:00:00Z","summer"],["2027-10-01T00:00:00Z","autumn"],["2027-12-03T00:00:00Z","winter"]];
@@ -46,7 +49,7 @@ const disabled=fixture(date,false,{},"?seasonMotion=off");assert.equal(disabled.
 const reset=fixture(date,true,{"cz_season_snow":"on"},"?seasonMotion=auto");assert.equal(reset.active,0);
 const reload=fixture(date,true,Object.fromEntries(reset.storage));assert.equal(reload.active,0,"auto persists over legacy opt-in");
 const html=await readFile("public/index.html","utf8"),css=await readFile("public/seasonal-fx.css","utf8");
-assert.match(html,/seasonal-fx\.css\?v=9-focus-priority/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=9-focus-priority"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
+assert.match(html,/seasonal-fx\.css\?v=9-focus-priority/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=10-scroll-load-priority"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
 console.log("PASS automatic seasonal effects: all 5 continuous, calendar, no toggle, watch disabled, visibility and reduced motion");
 
 // Every kind fades in/out and recycles before crossing the opposite edge.
@@ -77,7 +80,7 @@ const {posterColor}=await import("../public/cinema-ambient.js");
 const color=posterColor(new Uint8ClampedArray([220,35,20,255,210,45,30,255,20,20,20,255,255,255,255,255]));
 assert.ok(color[0]>color[1]*3);assert.ok(color[0]>color[2]*3);
 assert.equal(posterColor(new Uint8ClampedArray([0,0,0,255])),null);
-assert.match(html,/cinema-ambient.js\?v=2/);
+assert.match(html,/cinema-ambient.js\?v=3/);
 console.log("PASS holiday dates, cursor repulsion and poster palette");
 const held=fixture(date);held.tick(10);held.tick(60);const before=held.draws;
 held.docEvents.get("cz-backdrop-priority")({timeStamp:60});
@@ -102,3 +105,7 @@ const {startPosterAmbient}=await import("../public/cinema-ambient.js");
   for(const [id,fn] of [...frames]){frames.delete(id);fn()}assert.ok(writes>0,"lighting resumes after motion");
 }
 console.log("PASS backdrop priority suspends decorative painting and resumes automatically");
+
+const scrolling=fixture(date);scrolling.tick(10);scrolling.tick(60);const beforeScroll=scrolling.draws;scrolling.events.get('scroll')({timeStamp:60});scrolling.tick(100);scrolling.events.get('scroll')({timeStamp:180});scrolling.tick(220);scrolling.tick(339);assert.equal(scrolling.draws,beforeScroll);scrolling.tick(360);assert.ok(scrolling.draws>beforeScroll);
+const loading=fixture(date,false,{},'',true);assert.equal(loading.active,0,'no canvas while catalogue aria-busy');loading.finishLoad();assert.equal(loading.active,0,'wait browser idle after catalogue');loading.idle();assert.equal(loading.active,1,'canvas starts after content and idle');loading.tick(20);assert.ok(loading.draws>0);
+console.log('PASS page load and sustained scroll priority with automatic resume');

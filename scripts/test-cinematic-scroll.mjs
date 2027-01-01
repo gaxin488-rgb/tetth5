@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 
 const style = () => ({setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}});
 const card = top => ({
-  style:style(), attrs:{},
+  style:style(), attrs:{}, matches:()=>true,
   getBoundingClientRect:()=>({top}),
   setAttribute(k,v){this.attrs[k]=v},
   removeAttribute(k){delete this.attrs[k]}
@@ -48,6 +48,7 @@ assert.equal(hero.style['--cz-scroll-depth'],'14.08px');
 io.fn([{target:offscreen,isIntersecting:true}]);
 assert.equal(offscreen.attrs['data-cz-scroll'],'entered');
 assert.equal(io.nodes.has(offscreen),false);
+mutations([{addedNodes:[{matches:()=>false,querySelector:()=>null}],removedNodes:[]}]);assert.equal(frames.length,0,'ignore backdrop image mutations');
 const fresh=card(1000);cards.push(fresh);
 mutations([{addedNodes:[fresh],removedNodes:[]}]);flush();
 assert.equal(fresh.attrs['data-cz-scroll'],'pending');

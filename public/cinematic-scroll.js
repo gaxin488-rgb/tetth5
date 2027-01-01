@@ -57,6 +57,7 @@
     hero = app.querySelector('.cinema-feature');
     if (!observer) return;
     const initialBottom = window.innerHeight;
+    const pending = [];
     for (const node of app.querySelectorAll(targets)) {
       if (seen.has(node) || waiting.has(node)) continue;
       // Preserve immediate first-screen rendering and already-passed cards.
@@ -64,10 +65,10 @@
         seen.add(node);
         continue;
       }
-      waiting.add(node);
-      node.setAttribute('data-cz-scroll', 'pending');
-      observer.observe(node);
+      pending.push(node);
     }
+    // Finish layout reads before mutating the cards and observing intersections.
+    for(const node of pending){waiting.add(node);node.setAttribute('data-cz-scroll','pending');observer.observe(node);}
   }
 
   function render() {
@@ -101,7 +102,8 @@
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(app);
   if (typeof MutationObserver === 'function') new MutationObserver(records => {
     // Ignore changes to attributes / load state; only new catalogue content.
-    if (records.some(record => record.addedNodes.length || record.removedNodes.length)) schedule(true);
+    const relevant=node=>node?.matches?.(targets)||node?.matches?.('.cinema-feature')||node?.querySelector?.(targets+', .cinema-feature');
+    if(records.some(record=>record.target===app||[...record.addedNodes,...record.removedNodes].some(relevant)))schedule(true);
   }).observe(app, {childList:true, subtree:true});
   schedule();
 })();
