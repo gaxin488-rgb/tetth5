@@ -11,5 +11,6 @@ try { await import('./test-mp4-player-renewal.mjs'); } catch(e){console.error(`F
 try { await import('./test-hls-player-renewal.mjs'); } catch(e){console.error(`FAIL HLS player renewal: ${e.stack || e.message}`);failed=true}
 try { await import('./test-hls-session-tickets.mjs'); } catch(e){console.error(`FAIL HLS session tickets: ${e.stack || e.message}`);failed=true}
 try { await import('./test-media-hotlink-guard.mjs'); } catch(e){console.error(`FAIL media hotlink guard: ${e.stack || e.message}`);failed=true}
+try { await import('./test-seasonal-fx.mjs'); } catch(e){console.error(`FAIL seasonal effects: ${e.stack || e.message}`);failed=true}
 try { await import('./test-popcat-cursor.mjs'); } catch(e){console.error(`FAIL Popcat: ${e.stack || e.message}`);failed=true}
 if (failed) process.exit(1); console.log('PROJECT_CHECK=PASS');
