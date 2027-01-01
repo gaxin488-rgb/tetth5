@@ -1,3 +1,4 @@
+import {createSnowGarden} from "./snow-garden.js?v=1-winter-play";
 /* CineZero seasonal atmosphere: original, dependency-free canvas.
    Inspired by natural-falling-effect and tsParticles. One transparent,
    pointer-free canvas with tiny reusable sprites, automatically by season. */
@@ -89,13 +90,13 @@ function drawParticle(ctx,p,kind,w,h,t,fade){
 export function startSeasonalEffects(win=window,doc=document,now=()=>new Date()){
   if(!doc.body||!win.matchMedia||!win.requestAnimationFrame)return;
   const motion=win.matchMedia("(prefers-reduced-motion: reduce)"),app=doc.getElementById?.("app");
-  let canvas=null,raf=0,route=null,running=false,preference="auto";
+  let canvas=null,garden=null,raf=0,route=null,running=false,preference="auto";
   // Respect OS accessibility settings. Preserve a previous explicit opt-in
   // (including the former snow button) without rendering a new menu control.
   // A direct link ?seasonMotion=on/off is optional and persists per browser.
   try{
     const saved=win.localStorage?.getItem("cz_season_motion");
-    if(saved==="on"||saved==="off")preference=saved;
+    if(saved==="on"||saved==="off"||saved==="auto")preference=saved;
     else if(win.localStorage?.getItem("cz_season_snow")==="on")preference="on";
     const override=new URL(win.location.href).searchParams.get("seasonMotion");
     if(override==="on"||override==="off"||override==="auto"){
@@ -106,7 +107,12 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
   const eligible=()=>seasonalRouteAllowed(win.location.hash)&&!app?.querySelector?.(".watch-page");
   function stop(){
     if(raf)win.cancelAnimationFrame(raf);raf=0;running=false;
-    canvas?.remove();canvas=null;
+    canvas?.remove();canvas=null;garden?.remove();garden=null;
+  }
+  function syncGarden(kind){
+    const home=(win.location.hash||"#home")==="#home";
+    if(!running||!home||!isSnowSeason(kind)){garden?.remove();garden=null;return;}
+    if(!garden)garden=createSnowGarden(win,doc,app);
   }
   function launch(kind){
     const w=win.innerWidth,h=win.innerHeight;if(w<1||h<1)return;
@@ -123,7 +129,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
       if(!sprites.has(key))sprites.set(key,makeSprite(doc,kind,p.r,p.color,p.variant));
       p.sprite=sprites.get(key);
     }
-    let begin=null,last=-Infinity;running=true;
+    let begin=null,last=-Infinity;running=true;syncGarden(kind);
     const frame=ts=>{
       raf=0;
       if(!running||doc.hidden||!eligible()||!allowed()){stop();return;}
@@ -132,6 +138,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
         last=ts;ctx.clearRect(0,0,w,h);
         const elapsed=(ts-begin)/1000,fade=Math.min(1,elapsed/.4);
         for(const p of particles)drawParticle(ctx,p,kind,w,h,elapsed,fade);
+        garden?.frame(ts);
       }
       raf=win.requestAnimationFrame(frame);
     };
@@ -146,7 +153,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
     doc.body.dataset.czSeason=season;
     if(preference==="on")doc.body.dataset.czSeasonMotionOptIn="true";else delete doc.body.dataset.czSeasonMotionOptIn;
     // Keep the same canvas between library pages; do not restart for scroll/pagination.
-    if(route===season&&!force&&running)return;
+    if(route===season&&!force&&running){syncGarden(season);return;}
     if(route===season&&!force&&!allowed())return;
     route=season;stop();if(!doc.hidden&&allowed())launch(season);
   }

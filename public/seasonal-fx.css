@@ -27,3 +27,22 @@ body[data-cz-season] .cinema-feature .cinema-kicker i{
   body:not([data-cz-season-motion-opt-in="true"]) .cz-season-particles{display:none!important}
 }
 @media print{.cz-season-particles{display:none!important}}
+
+/* A small, in-flow home-only winter playground; no nav controls or overlays. */
+.cz-snow-garden{
+  position:relative;width:calc(100% - var(--cinema-gutter,20px)*2);max-width:1600px;
+  margin:0 auto 10px;padding:0;overflow:hidden;border-radius:15px;
+  background:linear-gradient(180deg,#141e2b33,#233b5044);
+  border:1px solid #d4eaff12;isolation:isolate;
+}
+.cz-snow-caption{font-size:11px;line-height:1.4;color:#ceddee;padding:5px 12px 0;letter-spacing:.015em}
+.cz-snow-garden canvas{display:block;width:100%;height:124px;cursor:grab;touch-action:none;user-select:none}
+.cz-snow-garden canvas.is-rolling{cursor:grabbing}
+.cz-snow-garden canvas:focus-visible{outline:2px solid #b7dfff;outline-offset:-3px}
+.cz-snow-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+@media(max-width:820px){
+  .cz-snow-garden{width:calc(100% - 24px);margin-bottom:7px;border-radius:11px}
+  .cz-snow-caption{font-size:10px;padding:4px 9px 0}
+  .cz-snow-garden canvas{height:108px}
+}
+@media print{.cz-snow-garden{display:none!important}}
