@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+const source=await readFile(new URL('../public/poster-focus.js',import.meta.url),'utf8');
+const css=await readFile(new URL('../public/premium.css',import.meta.url),'utf8');
+const appSource=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+class Node {
+  constructor(classes=[],bounds={left:0,top:0,width:180,height:270}) {
+    this.classes=new Set(classes);this.bounds=bounds;this.children=[];this.parentElement=null;this.isConnected=true;this.dataset={};
+    this.classList={add:(...c)=>c.forEach(x=>this.classes.add(x)),remove:(...c)=>c.forEach(x=>this.classes.delete(x)),contains:c=>this.classes.has(c)};
+    this.props=new Map();this.style={setProperty:(k,v)=>this.props.set(k,v),removeProperty:k=>this.props.delete(k)};
+    this.events={};
+  }
+  append(n){n.parentElement=this;this.children.push(n);}
+  insertBefore(n,ref){n.parentElement=this;this.children.splice(Math.max(0,this.children.indexOf(ref)),0,n);}
+  remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(x=>x!==this);this.isConnected=false;}
+  matches(s){if(s==='[data-cz-poster-image]')return this.poster===true;if(s.includes('data-cz-backdrop'))return this.classes.has('cinema-card');return this.classes.has(s.slice(1));}
+  closest(s){return this.matches(s)?this:this.parentElement?.closest(s);}
+  querySelector(s){return this.children.find(x=>x.matches(s))||this.children.map(x=>x.querySelector(s)).find(Boolean)||null;}
+  contains(n){return n===this||this.children.some(x=>x.contains(n));}
+  getBoundingClientRect(){const r=this.bounds;return {...r,right:r.left+r.width,bottom:r.top+r.height};}
+  getAttribute(k){return this[k]??null;}
+  setAttribute(k,v){this[k]=v;}
+  addEventListener(k,v){this.events[k]=v;}
+}
+function harness(motion=true){
+  let enabled=motion,loads=0,callbacks=new Map(),counter=0;
+  const app=new Node(),grid=new Node([],{left:18,top:0,width:1150,height:660});app.append(grid);
+  const cards=[];
+  for(let i=0;i<6;i++){
+    const card=new Node(['cinema-card'],{left:20+i*190,top:20,width:178,height:310});card.dataset.czBackdrop='/wide'+i+'.svg';
+    const wrap=new Node(['poster-wrap'],{left:20+i*190,top:20,width:178,height:267});
+    const link=new Node(['cz-poster-media']);const poster=new Node();poster.poster=true;poster.src='/poster'+i+'.svg';const play=new Node(['poster-play']);
+    link.append(poster);link.append(play);wrap.append(link);card.append(wrap);grid.append(card);cards.push({card,wrap,link});
+  }
+  class Img extends Node {constructor(){super();this.naturalWidth=640;this.naturalHeight=360;} set src(v){this.url=v;loads++;}}
+  const doc={getElementById:()=>app,documentElement:{clientWidth:1200},addEventListener:(k,v)=>globalEvents[k]=v};
+  const globalEvents={};const mql={get matches(){return enabled;},addEventListener:(k,v)=>globalEvents['media:'+k]=v};
+  const context={document:doc,window:{matchMedia:()=>mql},matchMedia:()=>mql,
+    Image:Img,MutationObserver:class{constructor(fn){globalEvents.mutation=fn;}observe(){}},
+    setTimeout:fn=>{const id=++counter;callbacks.set(id,fn);return id;},clearTimeout:id=>callbacks.delete(id),requestAnimationFrame:fn=>fn(),addEventListener:(k,v)=>globalEvents[k]=v};
+  vm.runInNewContext(source,context);
+  return {app,grid,cards,globalEvents,runTimers:()=>{for(const fn of [...callbacks.values()])fn();callbacks.clear();},get loads(){return loads;},
+    over:(i,type='mouse')=>app.events.pointerover({pointerType:type,target:cards[i].link,relatedTarget:null}),
+    out:i=>app.events.pointerout({target:cards[i].link,relatedTarget:null}),
+    disable:()=>{enabled=false;globalEvents['media:change']();}};
+}
+const h=harness();assert.equal(h.loads,0);
+h.over(0);assert(h.cards[0].card.classes.has('cz-card-focused'));assert(h.cards[1].card.classes.has('cz-card-dimmed'));assert(!h.cards[5].card.classes.has('cz-card-dimmed'));assert.equal(h.loads,0);
+h.runTimers();assert.equal(h.loads,1);const image=h.cards[0].link.children.find(x=>x.url);image.onload();
+assert(h.cards[0].card.classes.has('cz-card-wide'));const left=Number.parseFloat(h.cards[0].card.props.get('--cz-focus-x'))+20;assert(left>=20);assert(Number.parseFloat(h.cards[0].card.props.get('--cz-focus-w'))>178*1.5);
+h.out(0);assert(!h.cards[0].card.classes.has('cz-card-wide'));assert(!h.cards[1].card.classes.has('cz-card-dimmed'));assert(!h.cards[0].link.children.includes(image));
+h.over(5);h.runTimers();h.cards[5].link.children.find(x=>x.url).onload();assert(h.cards[5].card.classes.has('cz-card-wide'));const right=970+Number.parseFloat(h.cards[5].card.props.get('--cz-focus-x'))+Number.parseFloat(h.cards[5].card.props.get('--cz-focus-w'));assert(right<=1165);
+h.globalEvents.scroll();assert(!h.cards[5].card.classes.has('cz-card-focused'));
+h.over(1);h.out(1);h.runTimers();assert.equal(h.loads,2,'moving before delay does not load artwork');
+h.over(2);h.runTimers();h.cards[2].link.children.find(x=>x.url).onerror();assert(h.cards[2].card.classes.has('cz-card-focused'));assert(!h.cards[2].card.classes.has('cz-card-wide'));h.disable();assert(!h.cards[2].card.classes.has('cz-card-focused'));
+const disabled=harness(false);disabled.over(0);disabled.runTimers();assert.equal(disabled.loads,0);const touch=harness();touch.over(0,'touch');touch.runTimers();assert.equal(touch.loads,0);
+assert(html.includes('poster-focus.js?v=1'));assert(appSource.includes('data-cz-backdrop="${esc(m.backdrop_url'));assert(css.includes('prefers-reduced-motion:no-preference'));assert(css.includes('scale:.92;filter:blur(1px)'));
+console.log('PASS poster focus: desktop hover, delayed single image, nearby dimming, edge clamp, leave/scroll/reduced motion, fallback and touch unchanged.');

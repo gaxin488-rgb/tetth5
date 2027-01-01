@@ -14,4 +14,5 @@ try { await import('./test-media-hotlink-guard.mjs'); } catch(e){console.error(`
 try { await import('./test-seasonal-fx.mjs'); } catch(e){console.error(`FAIL seasonal effects: ${e.stack || e.message}`);failed=true}
 try { await import('./test-popcat-cursor.mjs'); } catch(e){console.error(`FAIL Popcat: ${e.stack || e.message}`);failed=true}
 try { await import('./test-viewer-ledger.mjs'); } catch(e){console.error(`FAIL viewer ledger: ${e.stack || e.message}`);failed=true}
+try { await import('./test-poster-focus.mjs'); } catch(e){console.error(`FAIL poster focus: ${e.stack || e.message}`);failed=true}
 if (failed) process.exit(1); console.log('PROJECT_CHECK=PASS');

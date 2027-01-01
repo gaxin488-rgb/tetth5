@@ -320,7 +320,7 @@
     // Cap the stagger so large catalogues never wait for an entire grid.
     const enter = index < 12 ? ` data-cz-enter style="--cz-card-order:${index}"` : '';
     const saved = isFavorite(m.slug);
-    return `<article class="movie-card cinema-card"${enter}>
+    return `<article class="movie-card cinema-card"${enter} data-cz-backdrop="${esc(m.backdrop_url || '')}">
       <div class="poster-wrap">
         <a class="cz-poster-media" data-cz-state="${m.poster_url ? 'loading' : 'error'}" href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}">${m.poster_url ? `<img data-cz-poster-image src="${esc(m.poster_url)}" alt="" width="300" height="450" loading="lazy" decoding="async" fetchpriority="low">` : ''}<span class="cz-poster-placeholder" aria-hidden="true">Chưa có ảnh</span><span class="poster-play" aria-hidden="true">${czIcon("play")}</span></a>
         <span class="quality">${esc([m.age_rating === 'R18' ? 'R18' : '', m.quality || typeLabel(m)].filter(Boolean).join(' · '))}</span>
