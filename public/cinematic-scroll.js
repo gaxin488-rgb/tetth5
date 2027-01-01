@@ -10,6 +10,8 @@
   const targets = '.cinema-card, .cinema-actor-section-head, .cinema-resume > header';
   const seen = new WeakSet();
   let active = false, frame = 0, needsScan = true, hero = null;
+  let range = 0, rangeDirty = true, lastProgress = '', lastDepth = '', depthHero = null;
+  const canObserveSize = typeof ResizeObserver === 'function';
   const waiting = new Set();
   const clamp = (value, max) => Math.max(0, Math.min(max, value));
   const routeAllowed = () => eligible.has(location.hash.slice(1).split('/')[0] || 'home');
@@ -42,7 +44,7 @@
     if (!shouldRun) {
       clearPending();
       if (hero) hero.style.removeProperty('--cz-scroll-depth');
-      hero = null;
+      hero = null; depthHero = null; lastDepth = '';
       active = false;
       bar.hidden = true;
       return;
@@ -55,6 +57,7 @@
       }
     }
     hero = app.querySelector('.cinema-feature');
+    rangeDirty = true;
     if (!observer) return;
     const initialBottom = window.innerHeight;
     const pending = [];
@@ -82,16 +85,24 @@
       return;
     }
     const root = document.scrollingElement || document.documentElement;
-    const range = root.scrollHeight - root.clientHeight;
-    bar.hidden = range <= 1;
-    bar.style.transform = 'scaleX(' + (range > 1 ? clamp(root.scrollTop / range, 1) : 0) + ')';
+    if (rangeDirty || !canObserveSize) {
+      range = root.scrollHeight - root.clientHeight;
+      rangeDirty = false;
+    }
+    const hidden = range <= 1;
+    if (bar.hidden !== hidden) bar.hidden = hidden;
+    const progress = 'scaleX(' + (range > 1 ? clamp(root.scrollTop / range, 1) : 0) + ')';
+    if (progress !== lastProgress) { bar.style.transform = progress; lastProgress = progress; }
     if (hero) {
-      const distance = clamp(window.scrollY, 320);
-      hero.style.setProperty('--cz-scroll-depth', (distance * 0.044).toFixed(2) + 'px');
+      const depth = (clamp(window.scrollY, 320) * 0.044).toFixed(2) + 'px';
+      if (depthHero !== hero || depth !== lastDepth) {
+        hero.style.setProperty('--cz-scroll-depth', depth);
+        depthHero = hero; lastDepth = depth;
+      }
     }
   }
   const schedule = (scanAgain = false) => {
-    if (scanAgain) needsScan = true;
+    if (scanAgain) { needsScan = true; rangeDirty = true; }
     if (!frame) frame = window.requestAnimationFrame(render);
   };
   window.addEventListener('scroll', () => schedule(), {passive:true});
@@ -99,7 +110,11 @@
   window.addEventListener('hashchange', () => schedule(true));
   if (motion.addEventListener) motion.addEventListener('change', () => schedule(true));
   else if (motion.addListener) motion.addListener(() => schedule(true));
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(app);
+  if (canObserveSize) {
+    const sizes = new ResizeObserver(() => { rangeDirty = true; schedule(); });
+    sizes.observe(app);
+    if (document.body) sizes.observe(document.body);
+  }
   if (typeof MutationObserver === 'function') new MutationObserver(records => {
     // Ignore changes to attributes / load state; only new catalogue content.
     const relevant=node=>node?.matches?.(targets)||node?.matches?.('.cinema-feature')||node?.querySelector?.(targets+', .cinema-feature');

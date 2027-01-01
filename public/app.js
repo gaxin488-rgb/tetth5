@@ -254,7 +254,18 @@
   const filmHref = m => `#movie/${encodeURIComponent(m.slug)}`;
   const typeLabel = m => m.type === 'series' ? 'Phim bộ' : 'Phim lẻ';
   const searchKey = input => String(input || '').toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim();
-  const lookup = (m, query) => searchKey([m.title, m.original_title, m.country, ...m.genres, ...m.tags].join(' ')).includes(searchKey(query));
+  // Build search keys lazily once per immutable catalogue record. Empty queries
+  // do not normalize thousands of titles during the initial browse render.
+  const searchIndex = new WeakMap();
+  function lookup(m, key) {
+    if (!key) return true;
+    let text = searchIndex.get(m);
+    if (text === undefined) {
+      text = searchKey([m.title, m.original_title, m.country, ...m.genres, ...m.tags].join(' '));
+      searchIndex.set(m, text);
+    }
+    return text.includes(key);
+  }
 
   const czIcon = name => '<svg class="cz-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ({"home":"<path d=\"m3 10 9-7 9 7v10H6a3 3 0 0 1-3-3Z\"/><path d=\"M9 20v-7h6v7\"/>","series":"<rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"m8 2 4 4 4-4m-8 11 3 2-3 2z\"/>","movie":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"3\"/><path d=\"M7 3v18M17 3v18M3 8h4m-4 8h4m10-8h4m-4 8h4\"/>","heart":"<path d=\"M20.8 8.4c0 5-8.8 10-8.8 10s-8.8-5-8.8-10a4.8 4.8 0 0 1 8.8-2.5 4.8 4.8 0 0 1 8.8 2.5Z\"/>","search":"<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m16 16 4.5 4.5\"/>","play":"<path d=\"m8 5 12 7-12 7z\" fill=\"currentColor\" stroke=\"none\"/>","right":"<path d=\"m9 5 7 7-7 7\"/>","close":"<path d=\"m6 6 12 12M18 6 6 18\"/>","info":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6m0-10h.01\"/>"}[name] || '') + '</svg>';
 
@@ -316,10 +327,10 @@
   artworkObserver.observe(app, {childList:true, subtree:true});
   scanArtwork(app);
 
-  function card(m, index = 0) {
+  function card(m, index = 0, savedSlugs = null) {
     // Cap the stagger so large catalogues never wait for an entire grid.
     const enter = index < 12 ? ` data-cz-enter style="--cz-card-order:${index}"` : '';
-    const saved = isFavorite(m.slug);
+    const saved = savedSlugs ? savedSlugs.has(m.slug) : isFavorite(m.slug);
     return `<article class="movie-card cinema-card"${enter} data-cz-backdrop="${esc(m.backdrop_url || '')}">
       <div class="poster-wrap">
         <a class="cz-poster-media" data-cz-state="${m.poster_url ? 'loading' : 'error'}" href="${filmHref(m)}" aria-label="Xem chi tiết ${esc(m.title)}">${m.poster_url ? `<img data-cz-poster-image src="${esc(m.poster_url)}" alt="" width="300" height="450" loading="lazy" decoding="async" fetchpriority="low">` : ''}<span class="cz-poster-placeholder" aria-hidden="true">Chưa có ảnh</span><span class="poster-play" aria-hidden="true">${czIcon("play")}</span></a>
@@ -329,6 +340,11 @@
       <h3><a href="${filmHref(m)}">${esc(m.title)}</a></h3>
       <div class="card-meta"><span>${esc(m.release_year || '—')}</span><span aria-hidden="true">·</span><span>${esc(m.type === 'series' && m.episode_count ? `${m.episode_count} tập` : typeLabel(m))}</span></div>
     </article>`;
+  }
+
+  function cardList(items) {
+    const savedSlugs = new Set(store.get('cinezero_favorites', []));
+    return items.map((m, i) => card(m, i, savedSlugs)).join('');
   }
 
   function recentWatches() {
@@ -385,7 +401,7 @@
         </div>
         ${featured.poster_url ? `<a class="cinema-feature-poster cz-poster-media" data-cz-state="loading" href="${filmHref(featured)}" aria-label="Xem chi tiết ${esc(featured.title)}"><img data-cz-poster-image src="${esc(featured.poster_url)}" alt="" width="300" height="450" decoding="async"><span class="cz-poster-placeholder" aria-hidden="true">Chưa có ảnh</span></a>` : ''}
       </section>` : ''}
-      ${posters.length ? `<div class="cinema-poster-below">${page.items.map(card).join('')}</div>${paginationMarkup(page, n => n === 1 ? '#home' : `#home/${n}`)}` : ''}
+      ${posters.length ? `<div class="cinema-poster-below">${cardList(page.items)}</div>${paginationMarkup(page, n => n === 1 ? '#home' : `#home/${n}`)}` : ''}
       ${recent.length ? `<section class="cinema-resume"><header class="cinema-section-head"><div><span class="cinema-kicker">CỦA BẠN</span><h2>Xem tiếp</h2></div></header><div>${recent.map(({m,ep,mins,secs})=>`<a href="#watch/${encodeURIComponent(m.slug)}${ep ? `/${ep}`:''}"><img src="${esc(m.poster_url)}" alt="" loading="lazy"><span><strong>${esc(m.title)}</strong><small>${ep ? `Tập ${String(ep).padStart(2,'0')} · `:''}${mins}:${secs}</small></span>${czIcon("play")}</a>`).join('')}</div></section>`:''}
     </div>`;
     bindCards();
@@ -467,28 +483,30 @@
       return [...new Map(candidates.map(name => [key(name), name])).values()];
     };
   }
-  const catalogActors = buildCatalogActorParser();
+  let parseCatalogActor = null;
+  const catalogActors = movie => (parseCatalogActor ||= buildCatalogActorParser())(movie);
+  let actorIndexSource = null, actorIndex = null;
 
   function browse(type = 'all', genreMode = false, initialGenre = '') {
     const filters = {all:'Thư viện phim', movie:'Phim lẻ', series:'Phim bộ'};
     if (!Object.hasOwn(filters, type)) type = 'all';
     const scope = type === 'all' ? movies : movies.filter(m => m.type === type);
-    const actorEntriesByMovie = type === 'movie'
-      ? new Map(scope.map(m => [m, catalogActors(m).map(name => [searchKey(name), name])]))
-      : new Map();
-    const actorCounts = new Map();
-    const actorNames = new Map();
-    if (type === 'movie') {
-      for (const entries of actorEntriesByMovie.values()) {
+    // Reuse the actor index across tabs; rebuild automatically if the movie
+    // collection changes. This work is never done on the home route.
+    if (type === 'movie' && actorIndexSource !== movies) {
+      const entriesByMovie = new Map(scope.map(m => [m, catalogActors(m).map(name => [searchKey(name), name])]));
+      const counts = new Map(), names = new Map();
+      for (const entries of entriesByMovie.values()) {
         for (const [id, name] of entries) {
-          actorNames.set(id, name);
-          actorCounts.set(id, (actorCounts.get(id) || 0) + 1);
+          names.set(id, name);
+          counts.set(id, (counts.get(id) || 0) + 1);
         }
       }
+      actorIndex = { entriesByMovie, counts, names, actors: [...names.entries()].sort((a,b) => (counts.get(b[0]) - counts.get(a[0])) || a[1].localeCompare(b[1], 'vi')) };
+      actorIndexSource = movies;
     }
-    const actors = type === 'movie'
-      ? [...actorNames.entries()].sort((a, b) => (actorCounts.get(b[0]) - actorCounts.get(a[0])) || a[1].localeCompare(b[1], 'vi'))
-      : [];
+    const {entriesByMovie:actorEntriesByMovie, counts:actorCounts, names:actorNames, actors} =
+      type === 'movie' ? actorIndex : {entriesByMovie:new Map(), counts:new Map(), names:new Map(), actors:[]};
     let activeActor = '';
     let currentPage = 1;
     let idolQuery = '', idolSort = 'popular', idolExpanded = false;
@@ -580,7 +598,7 @@
           <h2>${esc(section.name)}</h2>
           <span class="cinema-actor-count">${section.items.length} video</span>
         </header>
-        <div class="movie-grid cinema-grid">${section.items.map(card).join('')}</div>
+        <div class="movie-grid cinema-grid">${cardList(section.items)}</div>
       </section>`).join('')}</div>`;
     };
     const repaint=()=>{
@@ -588,7 +606,8 @@
       updateIdolStatus();
       const query = find?.value || '', selectedGenre = genreMode ? activeGenre : (genre?.value || ''), sortBy = sort?.value || 'library';
       genreButtons.forEach(b => b.setAttribute('aria-pressed',String(b.dataset.genre === selectedGenre)));
-      let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!selectedGenre || m.genres.includes(selectedGenre)) && (lookup(m,query) || (actorEntriesByMovie.get(m) || []).some(([, name]) => searchKey(name).includes(searchKey(query)))));
+      const queryKey = searchKey(query);
+      let list=scope.filter(m=>(!activeActor || (actorEntriesByMovie.get(m) || []).some(([id]) => id === activeActor)) && (!selectedGenre || m.genres.includes(selectedGenre)) && (lookup(m,queryKey) || (actorEntriesByMovie.get(m) || []).some(([id]) => id.includes(queryKey))));
       if(sortBy==='new') list.sort((a,b)=>(b.release_year || 0)-(a.release_year || 0));
       if(sortBy==='name') list.sort((a,b)=>a.title.localeCompare(b.title,'vi'));
       const page = pageSlice(list, currentPage);
@@ -596,7 +615,7 @@
       if (count) count.textContent = list.length > PAGE_SIZE ? `${list.length} kết quả · Trang ${page.page}/${page.pageCount}` : `${list.length} kết quả`;
       if (reset) reset.hidden=!(activeActor || query || selectedGenre || sortBy!=='library');
       results.innerHTML=list.length
-        ? (type === 'movie' && actors.length ? renderActorGroups(page.items) : `<div class="movie-grid cinema-grid">${page.items.map(card).join('')}</div>`) + paginationMarkup(page)
+        ? (type === 'movie' && actors.length ? renderActorGroups(page.items) : `<div class="movie-grid cinema-grid">${cardList(page.items)}</div>`) + paginationMarkup(page)
         : '<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử nhập tên khác hoặc bỏ bớt bộ lọc.</p></div>';
       bindCards();
     };
@@ -965,13 +984,14 @@
   function favorites() {
     const saved = store.get('cinezero_favorites', []);
     const list = movies.filter(m => saved.includes(m.slug));
-    app.innerHTML = `<header class="page-top"><span class="eyebrow">Thư viện cá nhân</span><h1>Danh sách của tôi</h1><p>Lưu trực tiếp trong trình duyệt, không cần tài khoản.</p></header><div class="content-wrap">${list.length ? `<div class="movie-grid">${list.map(card).join('')}</div>` : `<div class="empty-state"><h2>Danh sách đang trống</h2><p>Bấm biểu tượng trái tim trên một phim để lưu tại đây.</p><a class="button primary" href="#home">Khám phá phim</a></div>`}</div>`;
+    app.innerHTML = `<header class="page-top"><span class="eyebrow">Thư viện cá nhân</span><h1>Danh sách của tôi</h1><p>Lưu trực tiếp trong trình duyệt, không cần tài khoản.</p></header><div class="content-wrap">${list.length ? `<div class="movie-grid">${cardList(list)}</div>` : `<div class="empty-state"><h2>Danh sách đang trống</h2><p>Bấm biểu tượng trái tim trên một phim để lưu tại đây.</p><a class="button primary" href="#home">Khám phá phim</a></div>`}</div>`;
     bindCards();
   }
 
   function searchResults(query) {
-    const list = movies.filter(m => lookup(m, query));
-    app.innerHTML = `<header class="page-top"><span class="eyebrow">Kết quả tìm kiếm</span><h1>“${esc(query)}”</h1><p>Tìm thấy ${list.length} nội dung</p></header><div class="content-wrap">${list.length ? `<div class="movie-grid">${list.map(card).join('')}</div>` : `<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử tên khác hoặc chọn một thể loại rộng hơn.</p></div>`}</div>`;
+    const key = searchKey(query);
+    const list = movies.filter(m => lookup(m, key));
+    app.innerHTML = `<header class="page-top"><span class="eyebrow">Kết quả tìm kiếm</span><h1>“${esc(query)}”</h1><p>Tìm thấy ${list.length} nội dung</p></header><div class="content-wrap">${list.length ? `<div class="movie-grid">${cardList(list)}</div>` : `<div class="empty-state"><h2>Không tìm thấy phim</h2><p>Thử tên khác hoặc chọn một thể loại rộng hơn.</p></div>`}</div>`;
     bindCards();
   }
 
@@ -1086,9 +1106,13 @@
   }
   function closePanels() { setSearchOpen(false); }
   function updateSuggestions() {
-    const q = searchInput.value.trim().toLocaleLowerCase('vi');
+    const q = searchKey(searchInput.value);
     if (!q) { suggestions.innerHTML = ''; return; }
-    const list = movies.filter(m => lookup(m,q)).slice(0,5);
+    const list = [];
+    for (const m of movies) {
+      if (lookup(m,q)) list.push(m);
+      if (list.length === 5) break;
+    }
     suggestions.innerHTML = list.map(m => `<a class="suggestion" href="#movie/${encodeURIComponent(m.slug)}"><img src="${esc(m.poster_url)}" alt=""><span><b>${esc(m.title)}</b><small>${esc(meta(m))}</small></span></a>`).join('') || '<div class="suggestion">Không có gợi ý phù hợp</div>';
   }
 
@@ -1096,7 +1120,15 @@
   document.querySelector('#searchClose').addEventListener('click', () => { closePanels(); document.querySelector('#searchToggle').focus(); });
   document.querySelector('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q=searchInput.value.trim(); if(q) location.hash=`search/${encodeURIComponent(q)}`; });
   searchInput.addEventListener('input', updateSuggestions);
-  window.addEventListener('scroll', () => document.querySelector('#siteHeader').classList.toggle('scrolled', scrollY > 30), {passive:true});
+  const siteHeader = document.querySelector('#siteHeader');
+  let headerScrolled = false;
+  window.addEventListener('scroll', () => {
+    const next = scrollY > 30;
+    if (next !== headerScrolled) {
+      headerScrolled = next;
+      siteHeader?.classList.toggle('scrolled', next);
+    }
+  }, {passive:true});
   window.addEventListener('hashchange', route);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !searchPanel.hidden) { closePanels(); document.querySelector('#searchToggle').focus(); } });
 

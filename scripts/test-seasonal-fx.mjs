@@ -80,7 +80,7 @@ const {posterColor}=await import("../public/cinema-ambient.js");
 const color=posterColor(new Uint8ClampedArray([220,35,20,255,210,45,30,255,20,20,20,255,255,255,255,255]));
 assert.ok(color[0]>color[1]*3);assert.ok(color[0]>color[2]*3);
 assert.equal(posterColor(new Uint8ClampedArray([0,0,0,255])),null);
-assert.match(html,/cinema-ambient.js\?v=3/);
+assert.match(html,/cinema-ambient.js\?v=4/);
 console.log("PASS holiday dates, cursor repulsion and poster palette");
 const held=fixture(date);held.tick(10);held.tick(60);const before=held.draws;
 held.docEvents.get("cz-backdrop-priority")({timeStamp:60});
@@ -90,18 +90,21 @@ held.tick(650);assert.ok(held.draws>before,"seasonal animation automatically res
 assert.match(css,/body\[data-cz-backdrop-busy\]\{transition:none!important\}/);
 const {startPosterAmbient}=await import("../public/cinema-ambient.js");
 {
-  const events={},appEvents={},docEvents={},frames=new Map(),timers=new Map();let n=0,writes=0;
+  const events={},appEvents={},docEvents={},frames=new Map(),timers=new Map();let n=0,writes=0,time=0,timerCreates=0;
   const img={complete:true,naturalWidth:640,src:"test.svg"};
   const body={dataset:{},style:{setProperty(){writes++}}};
   const app={contains:()=>true,querySelector:sel=>sel.includes("watch-page")?null:{querySelector:()=>img},addEventListener:(k,v)=>appEvents[k]=v};
   const ctx={drawImage(){},getImageData(){return {data:new Uint8ClampedArray([220,35,20,255])}}};
   const doc={body,getElementById:()=>app,createElement:()=>({getContext:()=>ctx}),addEventListener:(k,v)=>docEvents[k]=v};
-  const win={location:{hash:"#home"},requestAnimationFrame(fn){frames.set(++n,fn);return n},cancelAnimationFrame(id){frames.delete(id)},setTimeout(fn){timers.set(++n,fn);return n},clearTimeout(id){timers.delete(id)},addEventListener:(k,v)=>events[k]=v};
+  const win={performance:{now:()=>time},location:{hash:"#home"},requestAnimationFrame(fn){frames.set(++n,fn);return n},cancelAnimationFrame(id){frames.delete(id)},setTimeout(fn){timerCreates++;timers.set(++n,fn);return n},clearTimeout(id){timers.delete(id)},addEventListener:(k,v)=>events[k]=v};
   startPosterAmbient(win,doc);assert.equal(frames.size,1);
   docEvents["cz-backdrop-priority"]();assert.equal(frames.size,0);assert.equal(body.dataset.czBackdropBusy,"true");
   appEvents.pointerover({pointerType:"mouse",target:{closest:()=>({querySelector:()=>img})}});assert.equal(frames.size,0);
-  docEvents["cz-backdrop-priority"]();assert.equal(timers.size,1,"priority renews instead of stacking");
-  for(const [id,fn] of [...timers]){timers.delete(id);fn()}assert.equal(body.dataset.czBackdropBusy,undefined);assert.equal(frames.size,1);
+  const beforeTimers=timerCreates;time=50;
+  for(let i=0;i<120;i++)events.scroll();
+  docEvents["cz-backdrop-priority"]();assert.equal(timers.size,1,"priority renews instead of stacking");assert.equal(timerCreates,beforeTimers,"120 scroll events do not create new timers");
+  time=280;for(const [id,fn] of [...timers]){timers.delete(id);fn()}assert.equal(body.dataset.czBackdropBusy,"true","lease extended");
+  time=331;for(const [id,fn] of [...timers]){timers.delete(id);fn()}assert.equal(body.dataset.czBackdropBusy,undefined);assert.equal(frames.size,1);
   for(const [id,fn] of [...frames]){frames.delete(id);fn()}assert.ok(writes>0,"lighting resumes after motion");
 }
 console.log("PASS backdrop priority suspends decorative painting and resumes automatically");

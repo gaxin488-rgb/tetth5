@@ -51,10 +51,10 @@ class MockImage {
   get src() { return this.url; }
 }
 nodes['#app'].setAttribute('aria-busy','true');
-const storage = new Map();
+const storage = new Map();let favoriteReads=0;
 nodes['#toast'].classList = {add(){},remove(){}};
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,MutationObserver:MockMutationObserver,Image:MockImage,clearTimeout(){},setTimeout(){return 1;},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}});
+runInNewContext(source.replace(/\}\)\(\);\s*$/, 'window.__testStripTrackingParams = stripTrackingParams; window.__testCatalogActors = catalogActors; window.__testSetMovies = items => { movies = items.map(normalizeMovieData); }; })();'),{window,document,location,structuredClone,console,MutationObserver:MockMutationObserver,Image:MockImage,clearTimeout(){},setTimeout(){return 1;},localStorage:{getItem:key=>{if(key==='cinezero_favorites')favoriteReads++;return storage.get(key)??null},setItem:(key,value)=>storage.set(key,value)}});
 await new Promise(resolve => setImmediate(resolve));
 const app = nodes['#app'];
 const results = nodes['#catalogResults'];
@@ -98,6 +98,7 @@ assert.equal(a3.dataset.czState,'ready');
 const count = html => (html.match(/class="movie-card cinema-card"/g)||[]).length;
 function go(hash){location.hash=hash;listeners.hashchange();}
 assert.equal(count(app.innerHTML),24);
+assert.equal(favoriteReads,1,'one favorites storage read for the page of 24 cards');
 assert.equal((app.innerHTML.match(/data-cz-enter/g)||[]).length,12);
 assert.match(app.innerHTML,/--cz-card-order:11/);
 assert.doesNotMatch(app.innerHTML,/--cz-card-order:12/);
@@ -152,8 +153,8 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=36-poster-hitbox/);
-assert.match(shell,/cinematic-scroll\.js\?v=2/);
+assert.match(shell,/premium\.css\?v=37-screen-priority/);
+assert.match(shell,/cinematic-scroll\.js\?v=3/);
 assert.match(shell,/cinematic-story\.js\?v=3/);
 assert.match(shell,/id="cz-scroll-progress" aria-hidden="true" hidden/);
 assert.match(shell,/cz-catalog-loading-grid/);

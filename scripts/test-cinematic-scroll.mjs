@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
-const style = () => ({setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}});
+let styleWrites=0, rangeReads=0, rootHeight=2000, resize;
+const style = () => ({setProperty(k,v){styleWrites++;this[k]=v},removeProperty(k){delete this[k]}});
 const card = top => ({
   style:style(), attrs:{}, matches:()=>true,
   getBoundingClientRect:()=>({top}),
@@ -14,7 +15,7 @@ let cards=[visible,offscreen];
 const hero={style:style()};
 const app={querySelector:()=>hero,querySelectorAll:()=>cards,contains:node=>cards.includes(node)};
 const bar={hidden:true,style:style()};
-const root={scrollHeight:2000,clientHeight:720,scrollTop:0};
+const root={get scrollHeight(){rangeReads++;return rootHeight},clientHeight:720,scrollTop:0};
 const callbacks={}, frames=[];
 let io, mutations;
 class IO {
@@ -24,6 +25,7 @@ class IO {
   disconnect(){this.nodes.clear()}
 }
 class MO {constructor(fn){mutations=fn}observe(){}}
+class RO {constructor(fn){resize=fn}observe(){}}
 const motion={matches:false,addEventListener(_,fn){callbacks.motion=fn}};
 const location={hash:'#home'};
 const window={
@@ -34,7 +36,7 @@ const window={
 const document={getElementById:id=>id==='app'?app:bar,scrollingElement:root};
 const flush=()=>{while(frames.length)frames.shift()()};
 const source=await readFile(new URL('../public/cinematic-scroll.js',import.meta.url),'utf8');
-runInNewContext(source,{window,document,location,IntersectionObserver:IO,MutationObserver:MO});
+runInNewContext(source,{window,document,location,IntersectionObserver:IO,MutationObserver:MO,ResizeObserver:RO});
 flush();
 assert.equal(visible.attrs['data-cz-scroll'],undefined);
 assert.equal(offscreen.attrs['data-cz-scroll'],'pending');
@@ -45,6 +47,14 @@ root.scrollTop=640;window.scrollY=320;callbacks.scroll();callbacks.scroll();
 assert.equal(frames.length,1);flush();
 assert.equal(bar.style.transform,'scaleX(0.5)');
 assert.equal(hero.style['--cz-scroll-depth'],'14.08px');
+const previousReads=rangeReads, previousWrites=styleWrites;
+for(let i=0;i<120;i++){window.scrollY=321+i;root.scrollTop=640+i;callbacks.scroll();flush();}
+assert.equal(rangeReads,previousReads,'no document geometry reads on unchanged layout during scroll');
+assert.equal(styleWrites,previousWrites,'no repeated hero depth writes past its travel');
+rootHeight=3280;root.scrollTop=1280;resize();flush();
+assert.equal(bar.style.transform,'scaleX(0.5)','resize invalidates cached range');
+assert.equal(rangeReads,previousReads+1);
+
 io.fn([{target:offscreen,isIntersecting:true}]);
 assert.equal(offscreen.attrs['data-cz-scroll'],'entered');
 assert.equal(io.nodes.has(offscreen),false);

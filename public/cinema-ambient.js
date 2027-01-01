@@ -85,10 +85,16 @@ export function startPosterAmbient(win=window,doc=document){
     quietUntil=Math.max(quietUntil,clock()+duration);
     if(!quiet){quiet=true;doc.body.dataset.czBackdropBusy='true';}
     if(raf){win.cancelAnimationFrame(raf);raf=0;}
-    if(quietTimer)win.clearTimeout(quietTimer);
-    quietTimer=win.setTimeout(()=>{
-      quietTimer=0;quiet=false;quietUntil=0;delete doc.body.dataset.czBackdropBusy;queue();
-    },Math.max(0,quietUntil-clock()));
+    // Retain a single wake-up while wheel events extend the quiet period.
+    // Avoid cancelling/creating a timer for every trackpad scroll event.
+    if(!quietTimer){
+      const wake=()=>{
+        const remaining=quietUntil-clock();
+        if(remaining>0){quietTimer=win.setTimeout(wake,remaining);return;}
+        quietTimer=0;quiet=false;quietUntil=0;delete doc.body.dataset.czBackdropBusy;queue();
+      };
+      quietTimer=win.setTimeout(wake,Math.max(0,quietUntil-clock()));
+    }
   }
   function releasePriority(){
     if(quietTimer)win.clearTimeout(quietTimer);
