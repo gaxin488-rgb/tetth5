@@ -18,6 +18,7 @@
     for (const card of neighbors) card.classList.remove('cz-card-dimmed');
     neighbors = [];
     if (focused) {
+      focused.parentElement?.classList.remove('cz-focus-shelf');
       focused.classList.remove('cz-card-focused','cz-card-wide');
       for (const key of ['--cz-focus-x','--cz-focus-y','--cz-focus-w','--cz-focus-h'])
         focused.style.removeProperty(key);
@@ -53,6 +54,7 @@
     const link=wrap?.querySelector('.cz-poster-media');
     if (!wrap || !link) return;
     focused=card;
+    card.parentElement.classList.add('cz-focus-shelf');
     const thisRevision=revision, r=rect(card);
     // Only nearby cards in the same catalogue grid are softened.
     for (const sibling of card.parentElement.children) {
@@ -104,7 +106,15 @@
     if(focused && focused.contains(event.target) && !focused.contains(event.relatedTarget)) clear();
   });
   // Clear on changes of scroll geometry or routes; never trap keyboard focus.
-  addEventListener('scroll',()=>{if(focused)clear();},{passive:true,capture:true});
+  addEventListener('scroll',event=>{
+    if(!focused)return;
+    // A shelf's snap correction is not a page scroll. Keep focus through
+    // internal adjustments; real user wheel/touch input clears explicitly.
+    if(event?.target===focused.parentElement)return;
+    clear();
+  },{passive:true,capture:true});
+  addEventListener('wheel',()=>{if(focused)clear();},{passive:true,capture:true});
+  addEventListener('touchstart',()=>{if(focused)clear();},{passive:true,capture:true});
   addEventListener('resize',()=>{if(focused)clear();},{passive:true});
   addEventListener('hashchange',clear);
   addEventListener('blur',clear);
