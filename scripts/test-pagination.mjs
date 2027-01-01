@@ -152,7 +152,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=28-aligned-navigation/);
+assert.match(shell,/premium\.css\?v=29-poster-focus/);
 assert.match(shell,/cinematic-scroll\.js\?v=1/);
 assert.match(shell,/cinematic-story\.js\?v=2/);
 assert.match(shell,/id="cz-scroll-progress" aria-hidden="true" hidden/);
@@ -520,7 +520,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema50-mp4-session/);
+assert.match(shell,/app\.js\?v=cinema51-poster-focus/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
