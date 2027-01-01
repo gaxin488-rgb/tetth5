@@ -521,7 +521,7 @@ assert.equal(favoriteControl['aria-pressed'],'false');
 assert.equal(favoriteControl['aria-label'],'Thêm vào yêu thích');
 assert.deepEqual(JSON.parse(storage.get('cinezero_favorites')),[]);
 assert.match(premiumCSS,/\.detail-hero \.hero-actions \.detail-icon-button\{[^}]*border-radius:50%/);
-assert.match(shell,/app\.js\?v=cinema51-poster-focus/);
+assert.match(shell,/app\.js\?v=cinema52-screen-priority/);
 
 // Rounded viewer panels share a matte edge; interactive selected states retain their accent.
 assert.match(premiumCSS,/--cz-control-edge:#292f39/);
