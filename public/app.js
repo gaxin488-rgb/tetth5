@@ -764,7 +764,12 @@
     }catch{return false;}
   }
   const fallbackMp4Retries=new WeakMap();
+  const fallbackMp4Timers=new WeakMap();
+  const fallbackMp4Versions=new WeakMap();
   async function fallbackMp4Source(video,source,resumeAt=0,autoPlay=false) {
+    const version=(fallbackMp4Versions.get(video)||0)+1;
+    fallbackMp4Versions.set(video,version);
+    if(fallbackMp4Timers.has(video))clearTimeout(fallbackMp4Timers.get(video));
     if(!fallbackMp4Retries.has(video)){
       fallbackMp4Retries.set(video,0);
       video.addEventListener('error',event=>{
@@ -784,12 +789,17 @@
       if(!r.ok)throw Error('mp4_ticket_failed');
       const value=await r.json(),u=new URL(value.url,location.href);
       if(u.origin!==original.origin||u.pathname!==original.pathname)throw Error('invalid_mp4_ticket');
-      if(!video.isConnected||video.dataset.mediaSrc!==source)return;
+      if(!video.isConnected||video.dataset.mediaSrc!==source||fallbackMp4Versions.get(video)!==version)return;
       video.addEventListener('loadedmetadata',()=>{
         if(resumeAt>2&&resumeAt<video.duration-5)video.currentTime=resumeAt;
         if(autoPlay)video.play().catch(()=>{});
       },{once:true});
       video.src=u.pathname+u.search;video.load();
+      const expires=Number(value.expiresAt)*1000,remaining=expires-Date.now();
+      if(remaining>0&&remaining<=16*60*1000)fallbackMp4Timers.set(video,setTimeout(()=>{
+        if(video.isConnected&&video.dataset.mediaSrc===source&&fallbackMp4Versions.get(video)===version)
+          fallbackMp4Source(video,source,video.currentTime||0,!video.paused);
+      },Math.max(1000,remaining-60000)));
     }catch{if(video.isConnected&&video.dataset.mediaSrc===source)video.dispatchEvent(new Event('error'));}
   }
 

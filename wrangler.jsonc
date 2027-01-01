@@ -7,30 +7,60 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/index.html", "/api/*", "/media/*", "/health", "/_drive-test", "/_drive-test/*", "/admin", "/admin/*", "/admin.html", "/admin.js", "/cz-adm-*"]
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/api/*",
+      "/media/*",
+      "/health",
+      "/_drive-test",
+      "/_drive-test/*",
+      "/admin",
+      "/admin/*",
+      "/admin.html",
+      "/admin.js",
+      "/cz-adm-*"
+    ]
   },
-  "d1_databases": [{
-    "binding": "DB",
-    "database_name": "cinezero-db",
-    "database_id": "8111077c-842c-4f3c-a1ea-88d1b5798ad5"
-  }],
-  "r2_buckets": [{
-    "binding": "VIDEO_BUCKET",
-    "bucket_name": "cinezero-media"
-  }],
-  "ratelimits": [{
-    "name": "HLS_VIEWER_LIMITER",
-    "namespace_id": "2026123101",
-    "simple": { "limit": 120, "period": 60 }
-  }, {
-    "name": "HLS_NETWORK_LIMITER",
-    "namespace_id": "2026123102",
-    "simple": { "limit": 600, "period": 60 }
-  }, {
-    "name": "VIDEO_BULK_LIMITER",
-    "namespace_id": "2026122401",
-    "simple": { "limit": 60, "period": 60 }
-  }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cinezero-db",
+      "database_id": "8111077c-842c-4f3c-a1ea-88d1b5798ad5"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "VIDEO_BUCKET",
+      "bucket_name": "cinezero-media"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "HLS_VIEWER_LIMITER",
+      "namespace_id": "2026123101",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "HLS_NETWORK_LIMITER",
+      "namespace_id": "2026123102",
+      "simple": {
+        "limit": 600,
+        "period": 60
+      }
+    },
+    {
+      "name": "VIDEO_BULK_LIMITER",
+      "namespace_id": "2026122401",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
   "vars": {
     "VIDEO_BULK_GUARD_MODE": "enforce",
     "MEDIA_HOTLINK_MODE": "enforce",
@@ -42,7 +72,27 @@
     "NATIVE_DRIVE_ENABLED": "1",
     "ADMIN_OWNER_EMAIL": "gaxin488@gmail.com",
     "CF_ACCESS_TEAM_DOMAIN": "weathered-butterfly-a876.cloudflareaccess.com",
-    "CF_ACCESS_AUD": "c6132268910157cf6929c1f137f4600d6358fb3f4a4c502871a527f6241791c9"
+    "CF_ACCESS_AUD": "c6132268910157cf6929c1f137f4600d6358fb3f4a4c502871a527f6241791c9",
+    "VIEWER_LEDGER_MODE": "observe",
+    "MEDIA_SHORT_TICKETS": "off"
   },
-  "observability": { "enabled": true }
+  "observability": {
+    "enabled": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VIEWER_LEDGER",
+        "class_name": "ViewerLedger"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "viewer-ledger-v1",
+      "new_sqlite_classes": [
+        "ViewerLedger"
+      ]
+    }
+  ]
 }

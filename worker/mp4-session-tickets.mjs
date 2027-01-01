@@ -1,7 +1,7 @@
 // MP4 ranges keep their normal native-player URL shape. A server-issued grant
 // covers the exact delivery path, verified viewer nonce and a bounded expiry.
 // No Drive IDs or upstream URLs are used in this endpoint.
-import {issueGrant,verifyGrant,HLS_GRANT_TTL} from "./hls-session-tickets.mjs";
+import {issueGrant,verifyGrant,grantTtl} from "./hls-session-tickets.mjs";
 import {readViewerSession} from "./media-hotlink-guard.mjs";
 import {isVideoDeliveryPath} from "./video-bulk-guard.mjs";
 const endpoint="/api/mp4-ticket";
@@ -37,7 +37,7 @@ export async function createMp4Ticket(request,env,url=new URL(request.url),now=M
     if(!ip||!env.VIDEO_BULK_LIMITER?.limit)return json({error:"ticket_guard_unavailable"},503);
     if(!(await env.VIDEO_BULK_LIMITER.limit({key:"mp4-ticket:"+ip}))?.success)return json({error:"ticket_rate_limited"},429,{"retry-after":"60"});
     const ticket=await issueGrant(env,viewer,scope(path),now);
-    return json({url:path+"?mt="+ticket,expiresAt:Math.min(now+HLS_GRANT_TTL,viewer.exp)});
+    return json({url:path+"?mt="+ticket,expiresAt:Math.min(now+grantTtl(env),viewer.exp)});
   }catch{return json({error:"ticket_unavailable"},503);}
 }
 export async function guardMp4Ticket(request,env,url=new URL(request.url),now=Math.floor(Date.now()/1000)) {

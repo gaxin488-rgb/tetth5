@@ -1,6 +1,7 @@
+import {accountMedia} from "./viewer-ledger.mjs";
 import defaultDrive from "./drive-test.mjs";
 import { readViewerSession } from "./media-hotlink-guard.mjs";
-import { protectedHls, fileSealingKey, sealFile, openFile, issueGrant, verifyGrant, guardHlsRate } from "./hls-session-tickets.mjs";
+import { protectedHls, fileSealingKey, sealFile, openFileInfo, issueGrant, verifyGrant, guardHlsRate } from "./hls-session-tickets.mjs";
 
 const ALLOWED_HLS_HOSTS = new Set(["2ten.dpdns.org", "tetth5.gaxin488.workers.dev"]);
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,128}$/;
@@ -128,13 +129,15 @@ async function resolveFolderMap(drive, env, folderId) {
   return map;
 }
 
+const clampSegmentDuration=ms=>Number.isFinite(ms)&&ms>=1&&ms<=600000?Math.round(ms):0;
 export async function rewritePlaylist(playlistText, { env, scopeKey, segBasePath, folderMap, sealKey = null }) {
   const lines = String(playlistText || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
   const sealed = new Map();
-  let nextIsPlaylist = false;
+  let nextIsPlaylist = false, segmentDurationMs=0;
+  const byteRangePlaylist=/#EXT-X-BYTERANGE:/i.test(playlistText);
 
-  async function resolveUri(rawUri, defaultExt = "ts") {
+  async function resolveUri(rawUri, defaultExt = "ts", durationMs=0) {
     const trimmed = String(rawUri || "").trim();
     if (!trimmed) return trimmed;
     if (/^https?:\/\//i.test(trimmed) && !sealKey) return trimmed;
@@ -168,8 +171,8 @@ export async function rewritePlaylist(playlistText, { env, scopeKey, segBasePath
       return trimmed;
     }
     if (sealKey) {
-      const k = fileId + "." + ext;
-      if (!sealed.has(k)) sealed.set(k, await sealFile(sealKey,scopeKey,fileId,ext));
+      const k = fileId + "." + ext + ":" + durationMs;
+      if (!sealed.has(k)) sealed.set(k, await sealFile(sealKey,scopeKey,fileId,ext,durationMs));
       return `${segBasePath}/v2/${sealed.get(k)}.${ext}`;
     }
     const sig = await signSegment(env, scopeKey, fileId);
@@ -185,6 +188,8 @@ export async function rewritePlaylist(playlistText, { env, scopeKey, segBasePath
     if (t.startsWith("#")) {
       // Rewrite URI="..." in #EXT-X-KEY or #EXT-X-MAP or #EXT-X-MEDIA
       if (/^#EXT-X-STREAM-INF:/i.test(t)) nextIsPlaylist = true;
+      const dur=/^#EXTINF:([0-9]+(?:\.[0-9]+)?),/i.exec(t);
+      if(dur)segmentDurationMs=clampSegmentDuration(Number(dur[1])*1000);
       if ((sealKey || /^#EXT-X-(?:KEY|MAP|MEDIA|I-FRAME-STREAM-INF):/i.test(t)) && /URI="([^"]+)"/i.test(t)) {
         const defaultExt = /^#EXT-X-(?:SESSION-)?KEY:/i.test(t) ? "key" : (/^#EXT-X-MAP:/i.test(t) ? "mp4" : "m3u8");
         const uriMatch = /URI="([^"]+)"/i.exec(t);
@@ -197,8 +202,8 @@ export async function rewritePlaylist(playlistText, { env, scopeKey, segBasePath
       out.push(line);
       continue;
     }
-    out.push(await resolveUri(t, nextIsPlaylist ? "m3u8" : "ts"));
-    nextIsPlaylist = false;
+    out.push(await resolveUri(t, nextIsPlaylist ? "m3u8" : "ts",nextIsPlaylist||byteRangePlaylist?0:segmentDurationMs));
+    nextIsPlaylist = false; segmentDurationMs=0;
   }
   return out.join("\n");
 }
@@ -227,7 +232,7 @@ function grantPlaylist(canonical, grant) {
 async function protectedPlaylist(request,env,ctx,drive,{scopeKey,segBasePath,ref},viewer) {
   try {
     const key = typeof caches !== "undefined" && caches.default
-      ? new Request(`https://cache.cinezero.internal/hls-m3u8-v2/${scopeKey}/${ref.kind}/${ref.id}`) : null;
+      ? new Request(`https://cache.cinezero.internal/hls-m3u8-v2-duration/${scopeKey}/${ref.kind}/${ref.id}`) : null;
     const hit = key ? await caches.default.match(key) : null;
     let canonical;
     if (hit) canonical = await hit.text();
@@ -253,6 +258,7 @@ async function protectedPlaylist(request,env,ctx,drive,{scopeKey,segBasePath,ref
     const grant=await issueGrant(env,viewer,scopeKey);
     return new Response(request.method==="HEAD"?null:grantPlaylist(canonical,grant),{headers:{
       "content-type":"application/vnd.apple.mpegurl; charset=utf-8","cache-control":"private, no-store",
+      "x-cz-ticket-expires":grant.split(".")[0],
       "x-content-type-options":"nosniff","referrer-policy":"no-referrer","x-robots-tag":"noindex, nofollow"
     }});
   } catch(error) {
@@ -260,6 +266,11 @@ async function protectedPlaylist(request,env,ctx,drive,{scopeKey,segBasePath,ref
   }
 }
 
+function accountSegment(request,env,response,fileId,durationMs,ctx){
+  const r=/^bytes \d+-\d+\/(\d+)$/.exec(response.headers.get("content-range")||"");
+  const total=r?Number(r[1]):response.status===200?Number(response.headers.get("content-length")):null;
+  return accountMedia(request,env,response,{asset:fileId,total,durationSeconds:durationMs/1000},ctx);
+}
 export function makeHlsHandler(drive = defaultDrive) {
   return async function handleNativeHls(request, env, url, ctx) {
     if (env.NATIVE_DRIVE_ENABLED !== "1" || !ALLOWED_HLS_HOSTS.has(url.hostname)) {
@@ -281,14 +292,15 @@ export function makeHlsHandler(drive = defaultDrive) {
       if (secure !== Boolean(v2Match)) return json({error:"forbidden"},403);
       const slug = match[1];
       const ep = match[2] ? Number(match[2]) : 0;
-      let fileId = match[3];
+      let fileId = match[3],segmentDurationMs=0;
       const ext = match[4].toLowerCase();
       if (!Object.hasOwn(EXT_MIME, ext)) return json({ error: "not_found" }, 404);
 
       const scopeKey = ep > 0 ? `${slug}:${ep}` : slug;
       if (secure) {
         if (!await verifyGrant(env,viewer,scopeKey,url.searchParams.get("ticket"))) return json({error:"forbidden"},403);
-        fileId = await openFile(await fileSealingKey(env),scopeKey,fileId,ext);
+        const info=await openFileInfo(await fileSealingKey(env),scopeKey,fileId,ext);
+        fileId=info?.id;segmentDurationMs=info?.durationMs||0;
         if(!fileId) return json({error:"forbidden"},403);
         const rate=await guardHlsRate(request,env,viewer);
         if(rate!==200) return json({error:rate===429?"hls_rate_limited":"hls_guard_unavailable"},rate,{"retry-after":"60"});
@@ -313,7 +325,7 @@ export function makeHlsHandler(drive = defaultDrive) {
         : null;
       if (cacheReq) {
         const hit = await caches.default.match(cacheReq);
-        if (hit) return hit;
+        if (hit) return accountSegment(request,env,hit,fileId,segmentDurationMs,ctx);
       }
 
       const res = await drive.stream(request, env, fileId, {
@@ -330,7 +342,7 @@ export function makeHlsHandler(drive = defaultDrive) {
           if (ctx?.waitUntil) ctx.waitUntil(caches.default.put(cacheReq, toCache));
         }
       }
-      return res;
+      return accountSegment(request,env,res,fileId,segmentDurationMs,ctx);
     }
 
     // 2. Playlist endpoint: /api/native-hls/<slug>/index.m3u8

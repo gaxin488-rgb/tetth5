@@ -1,4 +1,6 @@
 import driveTest from "./drive-test.mjs";
+import {accountMedia,ledgerMode,ViewerLedger} from "./viewer-ledger.mjs";
+export {ViewerLedger};
 import handleNativeHls from "./hls-drive.mjs";
 import { guardVideoRequest } from "./video-bulk-guard.mjs";
 import { createMp4Ticket, guardMp4Ticket, isMp4TicketEndpoint } from "./mp4-session-tickets.mjs";
@@ -60,7 +62,8 @@ export default {
       }
       if (url.pathname === '/_drive-test' || url.pathname.startsWith('/_drive-test/')) {
         if (url.hostname !== '2ten.dpdns.org') return new Response(null, {status:404,headers:{'cache-control':'no-store'}});
-        const result = await driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
+        let result = await driveTest.fetch(url.pathname === "/_drive-test/video.mp4" ? boundVideoRange(request) : request, env);
+        if(url.pathname==="/_drive-test/video.mp4") result=await accountDrive(request,env,result,env.DRIVE_FILE_ID,env,ctx);
         return isProtectedMediaPath(url.pathname) ? privateMediaResponse(result,env) : result;
       }
       const lowerPath = url.pathname.toLowerCase();
@@ -86,7 +89,7 @@ export default {
         }
       }
       if (url.pathname.startsWith('/media/')) {
-        const response=await serveMedia(request, env, url.pathname.slice(7));
+        const response=await accountMedia(request,env,await serveMedia(request, env, url.pathname.slice(7)),{},ctx);
         return isProtectedMediaPath(url.pathname) ? privateMediaResponse(response,env) : response;
       }
       if (url.pathname.startsWith('/api/')) {
@@ -127,6 +130,39 @@ function boundVideoRange(request) {
   return request;
 }
 const ALLOWED_DRIVE_HOSTS = new Set(["2ten.dpdns.org", "tetth5.gaxin488.workers.dev"]);
+// Internal, bounded metadata cache; do not use default catalog runtime values.
+const durationCache=new Map();
+async function accountDrive(request,env,response,id,creds=env,ctx=null){
+  if(ledgerMode(env)==="observe"&&ctx?.waitUntil){
+    ctx.waitUntil(accountDrive(request,env,response,id,creds).catch(()=>{}));return response;
+  }
+  if(ledgerMode(env)==="off"||request.method!=="GET"||![200,206].includes(response.status)||!id)return response;
+  let metadata={asset:id};
+  try {
+    const now=Date.now();
+    const key=new Request("https://cache.cinezero.internal/duration-v1/"+id);
+    let entry=durationCache.get(id);
+    if(!entry||entry.expires<=now){
+      const hit=typeof caches!=="undefined"&&caches.default?await caches.default.match(key):null;
+      if(hit)entry={value:await hit.json(),expires:now+300000};
+      else {
+        const data=await driveTest.getMetadata(creds,id,{account:"default",fields:"size,videoMediaMetadata(durationMillis)"});
+        const total=Number(data.size),durationSeconds=Number(data.videoMediaMetadata?.durationMillis)/1000;
+        const value=Number.isSafeInteger(total)&&total>0&&Number.isFinite(durationSeconds)&&durationSeconds>=1&&durationSeconds<=86400?{total,durationSeconds}:{};
+        entry={value,expires:now+300000};
+        if(typeof caches!=="undefined"&&caches.default)await caches.default.put(key,Response.json(value,{headers:{"cache-control":"public,max-age=300"}}));
+      }
+      if(durationCache.size>=128)durationCache.delete(durationCache.keys().next().value);
+      durationCache.set(id,entry);
+    }
+    metadata={asset:id,...entry.value};
+  }catch{
+    // Metadata failure remains observation only; not a media failure.
+    if(durationCache.size>=128)durationCache.delete(durationCache.keys().next().value);
+    durationCache.set(id,{value:{},expires:Date.now()+60000});
+  }
+  return accountMedia(request,env,response,metadata);
+}
 async function nativeDriveMedia(request, env, url, ctx) {
   if (env.NATIVE_DRIVE_ENABLED !== "1" || !ALLOWED_DRIVE_HOSTS.has(url.hostname) || !env.DB) return json({error:"not_found"},404);
   if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
@@ -143,7 +179,7 @@ async function nativeDriveMedia(request, env, url, ctx) {
   const cacheReq = canCache ? new Request(`https://cache.cinezero.internal/drive/${id}?r=${encodeURIComponent(rangeKey)}`) : null;
   if (cacheReq) {
     const hit = await caches.default.match(cacheReq);
-    if (hit) return hit;
+    if (hit) return accountDrive(request,env,hit,id,env,ctx);
   }
   const res = await driveTest.stream(boundedReq, env, id);
   if (cacheReq && res.status === 206) {
@@ -155,7 +191,7 @@ async function nativeDriveMedia(request, env, url, ctx) {
       if (ctx?.waitUntil) ctx.waitUntil(caches.default.put(cacheReq, toCache));
     }
   }
-  return res;
+  return accountDrive(request,env,res,id,env,ctx);
 }
 
 // Verified link-public browser renditions, fixed to published existing episodes.
@@ -172,19 +208,21 @@ const YOSUGA_DRIVE_FILES = Object.freeze({
   "11": "1HHpCLcA8yRrcOyNaZLxw80EOT6v1Zce6",
   "12": "1wgNO4cJHtC0q32cBD6YJMaWnG_BrNHsi"
 });
-async function nativeSeriesMedia(request, env, url) {
+async function nativeSeriesMedia(request, env, url,ctx) {
   if (env.NATIVE_DRIVE_ENABLED !== "1" || url.hostname !== "2ten.dpdns.org" || !env.DB) return json({error:"not_found"},404);
   if (!["GET","HEAD"].includes(request.method)) return json({error:"method_not_allowed"},405,{allow:"GET, HEAD"});
   const match = /^\/api\/native-series\/yosuga-no-sora\/([2-9]|1[0-2])\.mp4$/.exec(url.pathname);
   if (!match || !Object.hasOwn(YOSUGA_DRIVE_FILES,match[1])) return json({error:"not_found"},404);
   const row = await env.DB.prepare("SELECT e.id FROM episodes e INNER JOIN movies m ON m.id=e.movie_id WHERE m.slug='yosuga-no-sora' AND m.status='published' AND m.type='series' AND e.status='published' AND e.season_number=1 AND e.episode_number=? LIMIT 1").bind(Number(match[1])).first();
   if (!row) return json({error:"not_found"},404);
-  return driveTest.stream(boundVideoRange(request), {DRIVE_PUBLIC_API_KEY:env.DRIVE_PUBLIC_API_KEY}, YOSUGA_DRIVE_FILES[match[1]]);
+  const creds={DRIVE_PUBLIC_API_KEY:env.DRIVE_PUBLIC_API_KEY};
+  const id=YOSUGA_DRIVE_FILES[match[1]];
+  return accountDrive(request,env,await driveTest.stream(boundVideoRange(request),creds,id),id,creds,ctx);
 }
 
 async function handleApi(request, env, ctx, url) {
   if (url.pathname.startsWith("/api/native-hls/")) return handleNativeHls(request, env, url, ctx);
-  if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url);
+  if (url.pathname.startsWith("/api/native-series/")) return nativeSeriesMedia(request, env, url,ctx);
   if (url.pathname.startsWith("/api/native-drive/")) return nativeDriveMedia(request,env,url,ctx);
   const method = request.method.toUpperCase();
   if (url.pathname === '/api/movies' && method === 'GET') return listMovies(env, url, ctx);

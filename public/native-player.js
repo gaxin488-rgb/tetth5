@@ -6,6 +6,7 @@
   const nativeRetryInstalled = new WeakSet();
   const mp4Pending = new WeakMap();
   const sourceVersion = new WeakMap();
+  const refreshTimers = new WeakMap();
   const isProtectedMp4 = url => {
     try {
       const u=new URL(url,location.href),path=decodeURIComponent(u.pathname);
@@ -21,7 +22,7 @@
     if(!result.ok) throw Error('mp4_ticket_failed');
     const value=await result.json(),signed=new URL(value.url,location.href);
     if(signed.origin!==original.origin||signed.pathname!==original.pathname) throw Error('invalid_mp4_ticket');
-    return signed.pathname+signed.search;
+    return {url:signed.pathname+signed.search,expiresAt:Number(value.expiresAt)||0};
   }
   const isProtectedHls = url => {
     try { const u = new URL(url,location.href); return u.origin===location.origin && /^\/api\/native-hls\//.test(u.pathname); }
@@ -64,10 +65,28 @@
   async function setSource(video, url, { autoPlay = false, resumeAt = 0 } = {}) {
     if (!video || !url) return false;
     destroyHls(video);
+    if(refreshTimers.has(video)){clearTimeout(refreshTimers.get(video));refreshTimers.delete(video);}
     const version=(sourceVersion.get(video)||0)+1;
     sourceVersion.set(video,version);
     video.dataset.mediaSrc = url;
     const current=()=>video.isConnected&&sourceVersion.get(video)===version;
+    const scheduleRefresh=exp=>{
+      if(!current()||!Number.isFinite(exp)||exp<=0||exp*1000-Date.now()>16*60*1000||typeof setTimeout!=="function")return;
+      if(refreshTimers.has(video))clearTimeout(refreshTimers.get(video));
+      const delay=Math.max(1000,exp*1000-Date.now()-60000);
+      refreshTimers.set(video,setTimeout(()=>{
+        if(!current())return;
+        const position=Number.isFinite(video.currentTime)?video.currentTime:0,playing=!video.paused;
+        refreshViewer().then(()=>{if(current())setSource(video,url,{autoPlay:playing,resumeAt:position});}).catch(()=>{});
+      },delay));
+    };
+    const inspectHlsExpiry=async()=>{
+      if(!isProtectedHls(url))return;
+      try{
+        const r=await fetch(url,{method:"HEAD",credentials:"same-origin",cache:"no-store"});
+        if(r.ok)scheduleRefresh(Number(r.headers.get("x-cz-ticket-expires")));
+      }catch{}
+    };
     const applyResume = () => {
       if(!current())return;
       if (resumeAt > 2 && Number.isFinite(video.duration) && resumeAt < video.duration - 5) {
@@ -100,13 +119,14 @@
         return true;
       };
       if(isProtectedMp4(url)){
-        const pending=mp4Ticket(url).then(load).catch(()=>{
+        const pending=mp4Ticket(url).then(value=>{const loaded=load(value.url);if(loaded)scheduleRefresh(value.expiresAt);return loaded;}).catch(()=>{
           if(current())video.dispatchEvent(new Event('error'));
           return false;
         });
         mp4Pending.set(video,pending);
         return pending;
       }
+      if(isProtectedHls(url)&&isAppleNativeHls(video))inspectHlsExpiry();
       return load(url);
     }
     try {
@@ -134,6 +154,14 @@
           }
           destroyHls(video);
           video.dispatchEvent(new Event('error'));
+        });
+        if(isProtectedHls(url)&&Hls.Events.LEVEL_LOADED)hls.on(Hls.Events.LEVEL_LOADED,(_ev,data)=>{
+          const first=data?.details?.fragments?.[0]?.url;
+          try{
+            const grant=new URL(first,location.href).searchParams.get("ticket");
+            const expires=Number(grant?.split(".")[0]);
+            if(expires>0)scheduleRefresh(expires);
+          }catch{}
         });
         hls.loadSource(url);
         hls.attachMedia(video);

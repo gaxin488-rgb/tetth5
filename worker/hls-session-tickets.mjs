@@ -2,6 +2,8 @@
 // grant binds playback of those references to the signed viewer and title.
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 export const HLS_GRANT_TTL = 4 * 60 * 60;
+// Keep accepting previously issued four-hour grants during migration.
+export const grantTtl=env=>env.MEDIA_SHORT_TICKETS==="enforce"?15*60:HLS_GRANT_TTL;
 const MAX_ID = /^[A-Za-z0-9_-]{10,128}$/;
 const b64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 function unb64(s) {
@@ -19,23 +21,27 @@ export function fileSealingKey(env) {
   return derivedKey(env,"file",{name:"AES-GCM"},["encrypt","decrypt"]);
 }
 const aad = (scope,ext) => encoder.encode(JSON.stringify(["cinezero-hls-file-v2",scope,ext]));
-export async function sealFile(key,scope,id,ext) {
+export async function sealFile(key,scope,id,ext,durationMs=0) {
   if (!MAX_ID.test(id)) throw Error("bad_file_reference");
   const iv=crypto.getRandomValues(new Uint8Array(12));
-  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(scope,ext)},key,encoder.encode(id)));
+  const cipher=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(scope,ext)},key,encoder.encode(durationMs>0?id+":"+durationMs:id)));
   return b64(new Uint8Array([...iv,...cipher]));
 }
-export async function openFile(key,scope,sealed,ext) {
+export async function openFileInfo(key,scope,sealed,ext) {
   try {
-    const bytes=unb64(sealed); if(bytes.length<38 || bytes.length>156) return null;
+    const bytes=unb64(sealed); if(bytes.length<38 || bytes.length>180) return null;
     const id=decoder.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:aad(scope,ext)},key,bytes.slice(12)));
-    return MAX_ID.test(id)?id:null;
+    const m=/^([A-Za-z0-9_-]{10,128})(?::([0-9]{1,7}))?$/.exec(id);
+    if(!m)return null;
+    const durationMs=Number(m[2]||0);
+    return {id:m[1],durationMs:durationMs>0&&durationMs<=600000?durationMs:0};
   } catch {return null;}
 }
+export async function openFile(key,scope,sealed,ext){return (await openFileInfo(key,scope,sealed,ext))?.id??null;}
 const grantKey=env=>derivedKey(env,"grant",{name:"HMAC",hash:"SHA-256"},["sign","verify"]);
 const grantMessage=(viewer,scope,exp)=>encoder.encode(JSON.stringify(["cinezero-hls-grant-v2",viewer.nonce,scope,exp]));
 export async function issueGrant(env,viewer,scope,now=Math.floor(Date.now()/1000)) {
-  const exp=Math.min(now+HLS_GRANT_TTL,viewer.exp);
+  const exp=Math.min(now+grantTtl(env),viewer.exp);
   if(exp<=now) throw Error("viewer_expired");
   const sig=await crypto.subtle.sign("HMAC",await grantKey(env),grantMessage(viewer,scope,exp));
   return exp+"."+b64(new Uint8Array(sig));
