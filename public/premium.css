@@ -712,10 +712,10 @@ body{font-family:"CZ Geist",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe U
     z-index:3;transition:background .18s,transform .18s;
   }
   .cinema-card.cz-card-wide .poster-wrap > .quality{
-    top:calc(var(--cz-focus-y) + 10px);left:calc(var(--cz-focus-x) + 10px);
+    top:max(9px,calc(var(--cz-focus-y) + 10px));left:max(9px,calc(var(--cz-focus-x) + 10px));
   }
   .cinema-card.cz-card-wide .poster-wrap > .favorite-button{
-    top:calc(var(--cz-focus-y) + 10px);right:calc(100% - var(--cz-focus-x) - var(--cz-focus-w) + 10px);
+    top:max(8px,calc(var(--cz-focus-y) + 10px));right:max(8px,calc(100% - var(--cz-focus-x) - var(--cz-focus-w) + 10px));
   }
   .cinema-card.cz-card-focused h3{color:var(--accent)}
 }

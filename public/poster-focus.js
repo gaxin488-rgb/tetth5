@@ -8,8 +8,17 @@
   const desktop = matchMedia('(min-width: 651px)');
   app.dataset.czFocusReady = 'true';
   const cardSelector = '.cinema-card[data-cz-backdrop]';
-  let focused = null, timer = 0, artwork = null, neighbors = [], revision = 0;
+  let focused = null, timer = 0, artwork = null, neighbors = [], revision = 0, focusBounds=null, lastPoint=null;
   const rect = el => el.getBoundingClientRect();
+  // A card's original poster stays the hit area, independent of the enlarged
+  // backdrop link or a still-animating neighbouring thumbnail's scale.
+  function originalPosterBounds(wrap){
+    const r=rect(wrap),w=wrap.offsetWidth||r.width,h=wrap.offsetHeight||r.height;
+    const x=r.left+(r.width-w)/2,y=r.top+(r.height-h)/2;
+    return {left:x,right:x+w,top:y,bottom:y+h,width:w,height:h};
+  }
+  const inside=(bounds,point)=>Boolean(bounds&&point&&point.x>=bounds.left&&point.x<bounds.right&&point.y>=bounds.top&&point.y<bounds.bottom);
+  const pointOf=event=>Number.isFinite(event.clientX)&&Number.isFinite(event.clientY)?{x:event.clientX,y:event.clientY}:null;
   // Give the short backdrop transition priority over decorative painting.
   const prioritizeMotion=()=>document.dispatchEvent?.(new Event('cz-backdrop-priority'));
   const HOVER_DELAY_MS=35, CACHE_LIMIT=4, CACHE_PIXELS=6000000;
@@ -46,10 +55,11 @@
       artwork = null;
     }
     focused = null;
+    focusBounds=null;
   }
 
   function geometry(card,wrap){
-    const r=rect(wrap),parent=rect(card.parentElement);
+    const r=originalPosterBounds(wrap),parent=rect(card.parentElement);
     const left=Math.max(10,parent.left+3),right=Math.min(document.documentElement.clientWidth-10,parent.right-3);
     const available=right-left;
     if(r.width<90||available<r.width*1.3)return null;
@@ -58,12 +68,12 @@
     return {x,y:(r.height-h)/2,w,h};
   }
 
-  function focus(card){
+  function focus(card,bounds){
     if(!desktop.matches||!card||card===focused||!app.contains(card))return;
     clear();
     const wrap=card.querySelector('.poster-wrap'),link=wrap?.querySelector('.cz-poster-media');
     if(!wrap||!link)return;
-    focused=card;
+    focused=card;focusBounds=bounds||originalPosterBounds(wrap);
     const thisRevision=revision,backdrop=card.dataset.czBackdrop;
     const poster=link.querySelector('[data-cz-poster-image]');
     if(!backdrop||backdrop===poster?.getAttribute('src'))return;
@@ -134,27 +144,53 @@
     },HOVER_DELAY_MS);
   }
 
-  function handlePointer(event){
-    if(event.pointerType!=='mouse') return;
-    const card=event.target.closest?.(cardSelector);
-    if(card===focused)return;
-    if(card)focus(card);else if(focused)clear();
+  function tryFocus(target,point,excluded=null){
+    const card=target?.closest?.(cardSelector);
+    if(!card||card===excluded||!app.contains(card)||!desktop.matches)return;
+    const wrap=card.querySelector('.poster-wrap');
+    if(!wrap)return;
+    const bounds=originalPosterBounds(wrap);
+    if(inside(bounds,point))focus(card,bounds);
   }
-  app.addEventListener('pointerover',handlePointer);
-  // Re-enter after scrolling/resize even if the pointer never left the card.
-  app.addEventListener('pointermove',handlePointer);
+  function handlePointer(event){
+    if(event.pointerType!=='mouse')return;
+    const point=pointOf(event);if(!point)return;
+    lastPoint=point;
+    if(focused){
+      if(inside(focusBounds,point))return;
+      const old=focused;clear();
+      // The event target may still be the now-collapsed overlay. Re-hit-test
+      // only on boundary exit, not on every movement within the poster.
+      const target=document.elementFromPoint?.(point.x,point.y)||event.target;
+      tryFocus(target,point,old);return;
+    }
+    tryFocus(event.target,point);
+  }
+  app.addEventListener('pointerover',handlePointer,{passive:true});
+  app.addEventListener('pointermove',handlePointer,{passive:true});
   app.addEventListener('pointerout',event=>{
     if(event.pointerType&&event.pointerType!=='mouse')return;
-    if(!focused||!focused.contains(event.target)||focused.contains(event.relatedTarget))return;
-    const next=event.relatedTarget?.closest?.(cardSelector);
-    if(next&&app.contains(next))focus(next);else clear();
-  });
+    if(!focused||!focused.contains(event.target))return;
+    if(!event.relatedTarget){clear();lastPoint=null;return;}
+    const point=pointOf(event);
+    if(!point||inside(focusBounds,point))return;
+    lastPoint=point;
+    const old=focused;clear();
+    const target=document.elementFromPoint?.(point.x,point.y)||event.relatedTarget;
+    tryFocus(target,point,old);
+  },{passive:true});
   // Clear on changes of scroll geometry or routes; never trap keyboard focus.
   addEventListener('scroll',event=>{
     if(!focused)return;
     // A shelf's snap correction is not a page scroll. Keep focus through
     // internal adjustments; real user wheel/touch input clears explicitly.
-    if(event?.target===focused.parentElement)return;
+    if(event?.target===focused.parentElement){
+      const wrap=focused.querySelector('.poster-wrap');
+      if(!wrap){clear();return;}
+      focusBounds=originalPosterBounds(wrap);
+      if(lastPoint&&!inside(focusBounds,lastPoint))clear();
+      return;
+    }
     clear();
   },{passive:true,capture:true});
   addEventListener('wheel',()=>{if(focused)clear();},{passive:true,capture:true});
