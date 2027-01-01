@@ -4,7 +4,9 @@
   'use strict';
   const app = document.getElementById('app');
   if (!app || !window.matchMedia) return;
-  const desktop = matchMedia('(min-width: 761px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+  // Mouse input can be available even on hybrid touch PCs. Reduced motion disables animation, not the focus state.
+  const desktop = matchMedia('(min-width: 651px)');
+  app.dataset.czFocusReady = 'true';
   const cardSelector = '.cinema-card[data-cz-backdrop]';
   let focused = null, timer = 0, artwork = null, neighbors = [], revision = 0;
   const rect = el => el.getBoundingClientRect();
@@ -32,8 +34,8 @@
     const r = rect(wrap), parent = rect(card.parentElement);
     const left = Math.max(10,parent.left + 3), right = Math.min(document.documentElement.clientWidth - 10,parent.right - 3);
     const available = right-left;
-    if (r.width < 90 || available < r.width * 1.18) return false;
-    const w = Math.min(420, r.width*2.12, available);
+    if (r.width < 90 || available < r.width * 1.3) return false;
+    const w = Math.min(560, r.width*2.65, available);
     const h = w*9/16;
     const x = Math.max(left,Math.min(r.left+r.width/2-w/2,right-w))-r.left;
     const y = (r.height-h)/2;
@@ -56,7 +58,7 @@
     for (const sibling of card.parentElement.children) {
       if (sibling===card || !sibling.matches(cardSelector)) continue;
       const n=rect(sibling);
-      if (Math.abs(n.left-r.left)<r.width*2.4 && Math.abs(n.top-r.top)<r.height*1.15)
+      if (Math.abs(n.left-r.left)<r.width*3.2 && Math.abs(n.top-r.top)<r.height*1.15)
         neighbors.push(sibling);
     }
     for (const neighbor of neighbors) neighbor.classList.add('cz-card-dimmed');
@@ -87,14 +89,17 @@
       img.onerror=()=>{if(artwork===img){img.remove();artwork=null;}};
       link.insertBefore(img,link.querySelector('.poster-play'));
       img.src=backdrop;
-    },170);
+    },100);
   }
 
-  app.addEventListener('pointerover',event=>{
+  function handlePointer(event){
     if(event.pointerType!=='mouse') return;
     const card=event.target.closest?.(cardSelector);
-    if(card && !card.contains(event.relatedTarget)) focus(card);
-  });
+    if(card && card!==focused) focus(card);
+  }
+  app.addEventListener('pointerover',handlePointer);
+  // Re-enter after scrolling/resize even if the pointer never left the card.
+  app.addEventListener('pointermove',handlePointer);
   app.addEventListener('pointerout',event=>{
     if(focused && focused.contains(event.target) && !focused.contains(event.relatedTarget)) clear();
   });
