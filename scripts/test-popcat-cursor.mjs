@@ -1,81 +1,37 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
-const source = await readFile(new URL('../public/popcat-cursor.js',import.meta.url),'utf8');
-const run = ({fine=true,reduced=false,forced=false}={}) => {
-  class Element { constructor(native=false){this.native=native;} closest(){return this.native?this:null;} }
-  const docEvents = {}, eventOpts={}, winEvents={}, classes=new Set(), mediaEvents={};
-  let visual, animationCount=0, lastAnimation, cancelled=0, now=0, nextTimer=0;
-  const timers=new Map(), frames=new Map(), particles=new Set();
-  let canvas, fills=0, lastGradient, path=[], lastPath=[], colors=[], filledPaths=[];
-  const ctx={setTransform(){},clearRect(){},createLinearGradient(...args){lastGradient=args;return {addColorStop(offset,color){colors.push([offset,color]);}};},beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},quadraticCurveTo(...args){path.push(['Q',...args]);},closePath(){},fill(){fills++;lastPath=path.slice();filledPaths.push(lastPath);}};
-  class FakeImage extends Element {
-    constructor(width){super();this.style={};this.dataset={};if(width===32)visual=this;}
-    setAttribute(){}
-    set src(value){assert.match(value,/^data:image\/png;base64,/);this._src=value;this.onload?.();}
-    get src(){return this._src;}
-    animate(keyframes){lastAnimation=keyframes;animationCount++;return {cancel(){cancelled++;}};}
-  }
-  const body={classList:{add(c){classes.add(c)},remove(c){classes.delete(c)}},append(n){if(n!==visual)particles.add(n)}};
-  const doc={body,hidden:false,fullscreenElement:null,createElement(tag){assert.equal(tag,'canvas');canvas={hidden:true,setAttribute(){},getContext(){return ctx;}};return canvas;},addEventListener(k,cb,opts){docEvents[k]=cb;eventOpts[k]=opts;},elementFromPoint(){return new Element()}};
+const source=await readFile(new URL('../public/popcat-cursor.js',import.meta.url),'utf8');
+const css=await readFile(new URL('../public/premium.css',import.meta.url),'utf8');
+function run({fine=true,reduced=false,forced=false}={}){
+  let now=0,id=0,writes=0,lookups=0,hit=null,canvasCount=0;
+  class Element{constructor(native=false){this.native=native}closest(){return this.native?this:null}}
+  class FakeImage{set src(v){this._src=v;this.onload?.()}get src(){return this._src}}
+  const classes=new Set(),props=new Map(),docEvents={},winEvents={},timers=new Map(),frames=new Map();
+  const body={style:{setProperty(k,v){props.set(k,v);writes++}},classList:{add(c){classes.add(c);writes++},remove(c){classes.delete(c);writes++},toggle(c,on){on?classes.add(c):classes.delete(c);writes++}}};
+  const ctx={translate(){},scale(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},clip(){},drawImage(){}};
+  const doc={body,hidden:false,fullscreenElement:null,createElement(tag){assert.equal(tag,'canvas');canvasCount++;return {getContext(){return ctx},toDataURL(){return 'data:image/png;base64,YQ=='}}},addEventListener(k,cb){docEvents[k]=cb},elementFromPoint(){lookups++;return hit}};
   const queries={'(any-pointer: fine)':fine,'(prefers-reduced-motion: reduce)':reduced,'(forced-colors: active)':forced};
-  const win={innerWidth:1200,innerHeight:800,devicePixelRatio:1,requestAnimationFrame(cb){const id=++nextTimer;frames.set(id,cb);return id;},cancelAnimationFrame(id){frames.delete(id);},matchMedia(q){return {matches:queries[q],addEventListener(k,cb){mediaEvents[q]=cb}}},addEventListener(k,cb){winEvents[k]=cb}};
-  runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const id=++nextTimer;timers.set(id,{fn,at:now+ms});return id;},clearTimeout(id){timers.delete(id);}});
+  const win={matchMedia(q){return {matches:queries[q],addEventListener(){}}},addEventListener(k,cb){winEvents[k]=cb},requestAnimationFrame(cb){const n=++id;frames.set(n,cb);return n}};
+  runInNewContext(source,{document:doc,window:win,Image:FakeImage,Element,performance:{now:()=>now},setTimeout(fn,ms){const n=++id;timers.set(n,{fn,at:now+ms});return n},clearTimeout(n){timers.delete(n)}});
   const event={target:new Element(),pointerType:'mouse',clientX:35,clientY:50,button:0};
-  return {visual,classes,docEvents,eventOpts,winEvents,event,doc,Element,particles,canvas:()=>canvas,fills:()=>fills,gradient:()=>lastGradient,colors:()=>colors,filledPaths:()=>filledPaths,path:()=>lastPath,frames,animations:()=>animationCount,lastAnimation:()=>lastAnimation,canceled:()=>cancelled,advance(ms){now+=ms;for(const [id,t] of timers){if(t.at<=now){timers.delete(id);t.fn();}}for(const [id,cb] of [...frames]){frames.delete(id);cb(now);}}};
-};
+  return {event,doc,docEvents,winEvents,classes,props,frames,Element,setHit(x){hit=x},writes:()=>writes,lookups:()=>lookups,canvasCount:()=>canvasCount,advance(ms){now+=ms;for(const [n,t] of [...timers])if(t.at<=now){timers.delete(n);t.fn()}for(const [n,cb] of [...frames]){frames.delete(n);cb(now)}}};
+}
 const r=run();
-assert.equal(r.visual.hidden,true);
-r.docEvents.pointermove(r.event);
-assert.equal(r.visual.hidden,false);
-assert.equal(r.visual.style.left,'35px');
-assert.equal(r.visual.style.top,'50px');
-assert.ok(r.classes.has('cz-popcat-active'));
-const openSrc=r.visual.src;
-assert.equal(r.visual.dataset.closed,'false');
-r.docEvents.pointerdown(r.event);
-assert.equal(r.visual.dataset.closed,'true');
-assert.notEqual(r.visual.src,openSrc);
-assert.equal(r.animations(),1);
-r.winEvents.pointerup(r.event);
-r.advance(100);
-assert.equal(r.visual.dataset.closed,'true');
-r.advance(40);
-assert.equal(r.visual.dataset.closed,'false');
-assert.equal(r.visual.src,openSrc);
-r.docEvents.pointerdown(r.event);
-assert.equal(r.animations(),2);
-assert.equal(r.canceled(),1);
-r.docEvents.pointermove({...r.event,target:new r.Element(true)});
-assert.equal(r.visual.hidden,true);
-assert.equal(r.classes.has('cz-popcat-active'),false);
-r.docEvents.pointermove(r.event);
-r.winEvents.hashchange();
-assert.equal(r.visual.hidden,true);
-r.docEvents.pointermove({...r.event,pointerType:'touch'});
-assert.equal(r.visual.hidden,true);
-r.doc.fullscreenElement={};
-r.docEvents.pointermove(r.event);
-assert.equal(r.visual.hidden,true);
-const still=run({reduced:true});
-still.docEvents.pointerdown(still.event);
-assert.equal(still.visual.hidden,false);
-assert.equal(still.animations(),0);
-assert.equal(still.visual.dataset.closed,'true');
-still.winEvents.pointerup(still.event);
-assert.equal(still.visual.dataset.closed,'false');
-for(const opts of [{fine:false},{forced:true}]){
-  const native=run(opts);native.docEvents.pointerdown(native.event);assert.equal(native.visual.hidden,true);
-}
-// A moving pointer follows the mouse without creating a trail or scroll listener.
-const clean=run();
-for(const clientX of [35,55,185,250]) {
-  clean.docEvents.pointermove({...clean.event,clientX});
-  clean.advance(20);
-  assert.equal(clean.visual.style.left,clientX+'px');
-}
-assert.equal(clean.frames.size,0);
-assert.equal(clean.particles.size,0);
-assert.equal(clean.canvas(),undefined);
-assert.equal(clean.docEvents.wheel,undefined);
-console.log('PASS Popcat cursor, click state, native controls and no trail or scroll stars');
+assert(!r.classes.has('cz-popcat-active'));assert.equal(r.canvasCount(),1);
+assert.match(r.props.get('--cz-popcat-open'),/url\("data:image\/png;base64,/);assert.match(r.props.get('--cz-popcat-closed'),/ 6 2$/);
+r.docEvents.pointermove(r.event);assert(r.classes.has('cz-popcat-active'));const base=r.writes();
+for(let i=0;i<1000;i++)r.docEvents.pointermove({...r.event,clientX:i});
+assert.equal(r.writes(),base,'no per-pointermove style or class updates over same element');
+r.docEvents.pointerdown(r.event);assert(r.classes.has('cz-popcat-closed'));r.winEvents.pointerup(r.event);r.advance(100);assert(r.classes.has('cz-popcat-closed'));r.advance(40);assert(!r.classes.has('cz-popcat-closed'));
+r.docEvents.pointerover({...r.event,target:new r.Element(true)});assert(!r.classes.has('cz-popcat-active'));
+r.docEvents.pointermove(r.event);assert(r.classes.has('cz-popcat-active'));
+r.setHit(new r.Element(true));for(let i=0;i<50;i++)r.winEvents.scroll();assert.equal(r.frames.size,1);r.advance(16);assert.equal(r.lookups(),1);assert(!r.classes.has('cz-popcat-active'));
+r.docEvents.pointermove(r.event);r.winEvents.hashchange();assert(!r.classes.has('cz-popcat-active'));
+r.docEvents.pointermove({...r.event,pointerType:'touch'});assert(!r.classes.has('cz-popcat-active'));
+r.doc.fullscreenElement={};r.docEvents.pointermove(r.event);assert(!r.classes.has('cz-popcat-active'));
+for(const opts of [{fine:false},{forced:true}]){const x=run(opts);x.docEvents.pointerdown(x.event);assert(!x.classes.has('cz-popcat-active'))}
+const still=run({reduced:true});still.docEvents.pointerdown(still.event);assert(still.classes.has('cz-popcat-closed'));still.winEvents.pointerup(still.event);assert(!still.classes.has('cz-popcat-closed'));
+assert(css.includes('cursor:var(--cz-popcat-open),auto!important'));assert(!css.includes('body.cz-popcat-active *{cursor:none'));
+assert(!source.includes('visual.style.left'));assert(!source.includes('visual.animate'));
+console.log('PASS native Popcat cursor, 1000 pointer moves without DOM writes, click face, native controls, coalesced scroll and accessibility.');

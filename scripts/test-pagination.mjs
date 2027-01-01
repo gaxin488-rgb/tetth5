@@ -152,7 +152,7 @@ assert.match(results.innerHTML,/empty-state/);
 
 const shell = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
 assert.equal((shell.match(/href="#genres" data-nav="genres"/g)||[]).length,2);
-assert.match(shell,/premium\.css\?v=34-backdrop-fast/);
+assert.match(shell,/premium\.css\?v=35-native-mouse/);
 assert.match(shell,/cinematic-scroll\.js\?v=1/);
 assert.match(shell,/cinematic-story\.js\?v=2/);
 assert.match(shell,/id="cz-scroll-progress" aria-hidden="true" hidden/);
@@ -541,8 +541,8 @@ assert.match(premiumCSS,/animation-delay:calc\(var\(--cz-card-order,0\) \* 22ms\
 assert.match(premiumCSS,/transition-behavior:allow-discrete/);
 assert.match(premiumCSS,/@media\(prefers-reduced-motion:reduce\)\{\s*\[data-cz-enter\],#searchPanel:not\(\[hidden\]\)\{animation:none\}/);
 
-assert.match(shell,/popcat-cursor\.js\?v=13/);
-assert.match(premiumCSS,/#cz-popcat-cursor\{[^}]*pointer-events:none/);
+assert.match(shell,/popcat-cursor\.js\?v=14/);
+assert.match(premiumCSS,/cursor:var\(--cz-popcat-open\),auto!important/);assert.doesNotMatch(premiumCSS,/#cz-popcat-cursor\{/);
 await import('./test-popcat-cursor.mjs');
 
 assert.doesNotMatch(premiumCSS,/#cz-cursor-trail/);

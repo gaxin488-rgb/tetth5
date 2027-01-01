@@ -133,13 +133,17 @@
   function handlePointer(event){
     if(event.pointerType!=='mouse') return;
     const card=event.target.closest?.(cardSelector);
-    if(card && card!==focused) focus(card);
+    if(card===focused)return;
+    if(card)focus(card);else if(focused)clear();
   }
   app.addEventListener('pointerover',handlePointer);
   // Re-enter after scrolling/resize even if the pointer never left the card.
   app.addEventListener('pointermove',handlePointer);
   app.addEventListener('pointerout',event=>{
-    if(focused && focused.contains(event.target) && !focused.contains(event.relatedTarget)) clear();
+    if(event.pointerType&&event.pointerType!=='mouse')return;
+    if(!focused||!focused.contains(event.target)||focused.contains(event.relatedTarget))return;
+    const next=event.relatedTarget?.closest?.(cardSelector);
+    if(next&&app.contains(next))focus(next);else clear();
   });
   // Clear on changes of scroll geometry or routes; never trap keyboard focus.
   addEventListener('scroll',event=>{
