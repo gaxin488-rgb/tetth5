@@ -1,3 +1,6 @@
+/* Smooth typed color animation; images remain in their original positions. */
+@property --cz-poster-light{syntax:"<color>";inherits:true;initial-value:transparent}
+body[data-cz-season]{transition:--cz-poster-light .7s ease}
 /* Seasonal accents retain the dark CineZero palette and existing navigation geometry. */
 body[data-cz-season="newyear"]{--cz-season-glow:rgba(233,172,82,.16);--cz-season-edge:rgba(247,202,133,.055);--cz-season-accent:#f8d99d}
 body[data-cz-season="spring"]{--cz-season-glow:rgba(222,118,151,.13);--cz-season-edge:rgba(247,174,194,.055);--cz-season-accent:#f5b7c9}
@@ -5,12 +8,13 @@ body[data-cz-season="summer"]{--cz-season-glow:rgba(78,178,170,.12);--cz-season-
 body[data-cz-season="autumn"]{--cz-season-glow:rgba(195,117,53,.14);--cz-season-edge:rgba(228,170,107,.055);--cz-season-accent:#e9b47d}
 body[data-cz-season="winter"]{--cz-season-glow:rgba(111,163,213,.13);--cz-season-edge:rgba(182,218,249,.055);--cz-season-accent:#c4e1fa}
 body[data-cz-season]{
-  background:radial-gradient(ellipse at 100% 0%,var(--cz-season-glow) 0%,transparent 32rem),
+  background:radial-gradient(ellipse at 55% 0%,var(--cz-poster-light,transparent),transparent 54rem),
+    radial-gradient(ellipse at 100% 0%,var(--cz-season-glow) 0%,transparent 32rem),
     radial-gradient(ellipse at 0% 42%,var(--cz-season-edge),transparent 26rem),
     radial-gradient(ellipse at 70% -15%,#23202a 0%,transparent 48rem),var(--bg);
 }
 body[data-cz-season] .cinema-feature{
-  box-shadow:0 22px 48px #0005,0 0 54px var(--cz-season-edge);
+  box-shadow:0 22px 48px #0005,0 0 54px var(--cz-season-edge),0 0 76px var(--cz-poster-light,transparent);
 }
 body[data-cz-season] .cinema-feature .cinema-kicker i{
   background:var(--cz-season-accent);box-shadow:0 0 12px var(--cz-season-accent);
@@ -21,9 +25,26 @@ body[data-cz-season] .cinema-feature .cinema-kicker i{
   pointer-events:none!important;user-select:none;
 }
 @media(max-width:820px){
-  body[data-cz-season]{background:radial-gradient(ellipse at 100% 0%,var(--cz-season-glow),transparent 22rem),var(--bg)}
+  body[data-cz-season]{background:radial-gradient(ellipse at 55% 0%,var(--cz-poster-light,transparent),transparent 25rem),radial-gradient(ellipse at 100% 0%,var(--cz-season-glow),transparent 22rem),var(--bg)}
 }
 @media(prefers-reduced-motion:reduce){
   body:not([data-cz-season-motion-opt-in="true"]) .cz-season-particles{display:none!important}
 }
 @media print{.cz-season-particles{display:none!important}}
+
+body[data-cz-holiday="tet"]{--cz-season-glow:rgba(239,155,83,.21);--cz-season-accent:#ffd28b}
+body[data-cz-holiday="midautumn"]{--cz-season-glow:rgba(234,147,80,.18);--cz-season-accent:#ffd09a}
+body[data-cz-holiday="halloween"]{--cz-season-glow:rgba(154,106,211,.20);--cz-season-accent:#d3b4f5}
+@media(prefers-reduced-motion:reduce){body{transition:none}}
+
+/* Cross-origin posters: blurred 3x3 projection of an in-memory image, not a new image request. */
+.cz-poster-projection{
+  position:fixed;z-index:-1;pointer-events:none!important;user-select:none;
+  width:min(76vw,740px);height:min(50vw,460px);left:50%;top:-80px;
+  transform:translateX(-50%);filter:blur(85px) saturate(1.35);
+  opacity:0;transition:opacity .65s ease;
+}
+body:not([data-cz-season]) .cz-poster-projection{display:none}
+@media(max-width:820px){.cz-poster-projection{width:84vw;height:280px;filter:blur(65px) saturate(1.25)}}
+@media(prefers-reduced-motion:reduce){body[data-cz-season],.cz-poster-projection{transition:none}}
+@media print{.cz-poster-projection{display:none!important}}

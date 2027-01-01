@@ -1,3 +1,4 @@
+import {holidayForDate,holidayPainter} from "./holiday-fx.js?v=1";
 /* CineZero seasonal atmosphere: original, dependency-free canvas.
    Inspired by natural-falling-effect and tsParticles. One transparent,
    pointer-free canvas with tiny reusable sprites, automatically by season. */
@@ -87,19 +88,27 @@ function makeParticle(w,h,kind,i){
     phase:rand(0,Math.PI*2),spin:rand(-.36,.36),color:theme.colors[i%theme.colors.length],
     alpha:rand(.46,.90)};
 }
-function drawParticle(ctx,p,kind,w,h,t,fade){
+export function pointerDeflection(x,y,pointer,now){
+  if(!pointer)return [0,0];
+  const age=Math.max(0,now-pointer.time),dx=x-pointer.x,dy=y-pointer.y,dist=Math.hypot(dx,dy);
+  if(age>=1100||dist>=118)return [0,0];
+  const magnitude=32*smoothstep(1-dist/118)*smoothstep(1-age/1100);
+  return dist<.01?[0,-magnitude]:[dx/dist*magnitude,dy/dist*magnitude];
+}
+function drawParticle(ctx,p,kind,w,h,t,fade,pointer,ts){
   if(!p.sprite)return;
   const edge=32,x=wrap(p.x+p.vx*t+Math.sin(p.phase+t*.7)*(kind==="autumn"?22:13),w+edge)-edge/2;
   const {y,opacity}=particleLifeAt(p,h,t,kind);
+  const [dx,dy]=isSnowSeason(kind)?pointerDeflection(x,y,pointer,ts):[0,0];
   const glow=kind==="summer"?.40+.60*Math.sin(p.phase+t*1.4)**2:1;
-  ctx.save();ctx.translate(x,y);if(kind!=="summer")ctx.rotate(p.phase+p.spin*t);
+  ctx.save();ctx.translate(x+dx,y+dy);if(kind!=="summer")ctx.rotate(p.phase+p.spin*t);
   ctx.globalAlpha=p.alpha*fade*glow*opacity;
   ctx.drawImage(p.sprite.canvas,-p.sprite.side/2,-p.sprite.side/2,p.sprite.side,p.sprite.side);ctx.restore();
 }
 export function startSeasonalEffects(win=window,doc=document,now=()=>new Date()){
   if(!doc.body||!win.matchMedia||!win.requestAnimationFrame)return;
   const motion=win.matchMedia("(prefers-reduced-motion: reduce)"),app=doc.getElementById?.("app");
-  let canvas=null,raf=0,route=null,running=false,preference="auto";
+  let canvas=null,raf=0,route=null,running=false,preference="auto",pointer=null;
   // Respect OS accessibility settings. Preserve a previous explicit opt-in
   // (including the former snow button) without rendering a new menu control.
   // A direct link ?seasonMotion=on/off is optional and persists per browser.
@@ -116,13 +125,13 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
   const eligible=()=>seasonalRouteAllowed(win.location.hash)&&!app?.querySelector?.(".watch-page");
   function stop(){
     if(raf)win.cancelAnimationFrame(raf);raf=0;running=false;
-    canvas?.remove();canvas=null;
+    canvas?.remove();canvas=null;pointer=null;
   }
-  function launch(kind){
+  function launch(kind,holiday){
     const w=win.innerWidth,h=win.innerHeight;if(w<1||h<1)return;
     const c=doc.createElement("canvas"),ctx=c.getContext("2d",{alpha:true});if(!ctx)return;
     canvas=c;c.className="cz-season-particles cz-season-continuous"+(isSnowSeason(kind)?" cz-season-snow":"");
-    c.setAttribute("aria-hidden","true");c.setAttribute("data-season",kind);
+    c.setAttribute("aria-hidden","true");c.setAttribute("data-season",kind);if(holiday)c.setAttribute("data-holiday",holiday);
     const dpr=Math.min(win.devicePixelRatio||1,1.25,Math.sqrt(1200000/(w*h)));
     c.width=Math.max(1,Math.round(w*dpr));c.height=Math.max(1,Math.round(h*dpr));
     ctx.setTransform(dpr,0,0,dpr,0,0);doc.body.append(c);
@@ -133,6 +142,7 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
       if(!sprites.has(key))sprites.set(key,makeSprite(doc,kind,p.r,p.color,p.variant));
       p.sprite=sprites.get(key);
     }
+    const paintHoliday=holidayPainter(doc,holiday,w,h);
     let begin=null,last=-Infinity;running=true;
     const frame=ts=>{
       raf=0;
@@ -141,7 +151,8 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
       if(ts-last>=32){
         last=ts;ctx.clearRect(0,0,w,h);
         const elapsed=(ts-begin)/1000,fade=Math.min(1,elapsed/.4);
-        for(const p of particles)drawParticle(ctx,p,kind,w,h,elapsed,fade);
+        for(const p of particles)drawParticle(ctx,p,kind,w,h,elapsed,fade,pointer,ts);
+        paintHoliday(ctx,elapsed);
       }
       raf=win.requestAnimationFrame(frame);
     };
@@ -150,17 +161,23 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
   function update(force=false){
     const hash=win.location.hash||"#home";
     if(!eligible()){
-      stop();delete doc.body.dataset.czSeason;delete doc.body.dataset.czSeasonMotionOptIn;route=null;return;
+      stop();delete doc.body.dataset.czSeason;delete doc.body.dataset.czHoliday;delete doc.body.dataset.czSeasonMotionOptIn;route=null;return;
     }
-    const season=seasonForDate(now());
+    const date=now(),season=seasonForDate(date),holiday=holidayForDate(date),key=season+":"+holiday;
     doc.body.dataset.czSeason=season;
+    if(holiday)doc.body.dataset.czHoliday=holiday;else delete doc.body.dataset.czHoliday;
     if(preference==="on")doc.body.dataset.czSeasonMotionOptIn="true";else delete doc.body.dataset.czSeasonMotionOptIn;
     // Keep the same canvas between library pages; do not restart for scroll/pagination.
-    if(route===season&&!force&&running)return;
-    if(route===season&&!force&&!allowed())return;
-    route=season;stop();if(!doc.hidden&&allowed())launch(season);
+    if(route===key&&!force&&running)return;
+    if(route===key&&!force&&!allowed())return;
+    route=key;stop();if(!doc.hidden&&allowed())launch(season,holiday);
   }
   win.addEventListener("hashchange",()=>update());
+  win.addEventListener("pointermove",e=>{
+    if(e.pointerType!=="touch"&&running&&isSnowSeason(doc.body.dataset.czSeason))
+      pointer={x:e.clientX,y:e.clientY,time:win.performance?.now?.()??e.timeStamp};
+  },{passive:true});
+  win.addEventListener("blur",()=>{pointer=null;});
   if(app&&typeof win.MutationObserver==="function")new win.MutationObserver(()=>update()).observe(app,{childList:true,attributes:true,attributeFilter:["aria-busy"]});
   win.addEventListener("resize",()=>{if(running)update(true);},{passive:true});
   doc.addEventListener("visibilitychange",()=>{if(doc.hidden)stop();else update(true);});

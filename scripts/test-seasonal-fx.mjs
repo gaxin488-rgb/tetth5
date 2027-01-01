@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {seasonForDate,seasonalRouteAllowed,startSeasonalEffects,isSnowSeason,particleLifeAt} from "../public/seasonal-fx.js";
+import {seasonForDate,seasonalRouteAllowed,startSeasonalEffects,isSnowSeason,particleLifeAt,pointerDeflection} from "../public/seasonal-fx.js";
 for(const [date,want] of [
   ["2026-12-31T16:59:59Z","winter"],["2026-12-31T17:00:00Z","newyear"],
   ["2027-01-07T16:59:59Z","newyear"],["2027-01-07T17:00:00Z","winter"],
@@ -46,7 +46,7 @@ const disabled=fixture(date,false,{},"?seasonMotion=off");assert.equal(disabled.
 const reset=fixture(date,true,{"cz_season_snow":"on"},"?seasonMotion=auto");assert.equal(reset.active,0);
 const reload=fixture(date,true,Object.fromEntries(reset.storage));assert.equal(reload.active,0,"auto persists over legacy opt-in");
 const html=await readFile("public/index.html","utf8"),css=await readFile("public/seasonal-fx.css","utf8");
-assert.match(html,/seasonal-fx\.css\?v=7-soft-fade/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=7-soft-fade"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
+assert.match(html,/seasonal-fx\.css\?v=8-cinema-holidays/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=8-cinema-holidays"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
 console.log("PASS automatic seasonal effects: all 5 continuous, calendar, no toggle, watch disabled, visibility and reduced motion");
 
 // Every kind fades in/out and recycles before crossing the opposite edge.
@@ -62,3 +62,20 @@ for(const kind of ["newyear","winter","spring","summer","autumn"]){
  }
 }
 assert.doesNotMatch(html,/snow-garden/);console.log("PASS particle lifetime: five kinds fade before the far edge, seamless recycling");
+
+const {holidayForDate}=await import("../public/holiday-fx.js");
+for(const [date,want] of [
+ ["2026-12-31T16:59:59Z",""],["2026-12-31T17:00:00Z","newyear"],["2027-01-01T17:00:00Z",""],
+ ["2027-02-04T17:00:00Z","tet"],["2027-02-08T16:59:59Z","tet"],["2027-02-08T17:00:00Z",""],
+ ["2027-09-14T17:00:00Z","midautumn"],["2027-09-15T17:00:00Z",""],["2027-10-30T17:00:00Z","halloween"],
+ ["2030-02-01T17:00:00Z","tet"],["2031-09-30T17:00:00Z","midautumn"],["2032-02-01T00:00:00Z",""]
+])assert.equal(holidayForDate(new Date(date)),want,date);
+for(const date of ["2027-02-06T00:00:00Z","2027-09-15T00:00:00Z","2027-10-31T00:00:00Z"]){const a=fixture(date);assert.ok(a.doc.body.dataset.czHoliday);a.tick(1000);a.tick(1500);a.route("#watch/demo");assert.equal(a.doc.body.dataset.czHoliday,undefined);}
+const push=pointerDeflection(130,100,{x:100,y:100,time:0},0);assert.ok(push[0]>0);assert.equal(push[1],0);
+assert.deepEqual(pointerDeflection(250,100,{x:100,y:100,time:0},0),[0,0]);assert.deepEqual(pointerDeflection(130,100,{x:100,y:100,time:0},1200),[0,0]);
+const {posterColor}=await import("../public/cinema-ambient.js");
+const color=posterColor(new Uint8ClampedArray([220,35,20,255,210,45,30,255,20,20,20,255,255,255,255,255]));
+assert.ok(color[0]>color[1]*3);assert.ok(color[0]>color[2]*3);
+assert.equal(posterColor(new Uint8ClampedArray([0,0,0,255])),null);
+assert.match(html,/cinema-ambient.js\?v=1/);
+console.log("PASS holiday dates, cursor repulsion and poster palette");
