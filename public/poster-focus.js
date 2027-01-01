@@ -10,6 +10,8 @@
   const cardSelector = '.cinema-card[data-cz-backdrop]';
   let focused = null, timer = 0, artwork = null, neighbors = [], revision = 0;
   const rect = el => el.getBoundingClientRect();
+  // Give the short backdrop transition priority over decorative painting.
+  const prioritizeMotion=()=>document.dispatchEvent?.(new Event('cz-backdrop-priority'));
   const HOVER_DELAY_MS=35, CACHE_LIMIT=4, CACHE_PIXELS=6000000;
   const decodedBackdrops=new Map();
   function cacheImage(url,img){
@@ -65,9 +67,11 @@
     const thisRevision=revision,backdrop=card.dataset.czBackdrop;
     const poster=link.querySelector('[data-cz-poster-image]');
     if(!backdrop||backdrop===poster?.getAttribute('src'))return;
+    prioritizeMotion();
     const current=()=>revision===thisRevision&&focused===card&&card.isConnected&&desktop.matches;
     function show(img){
       if(!current()||artwork!==img)return;
+      prioritizeMotion();
       requestAnimationFrame(()=>{
         if(!current()||artwork!==img)return;
         // Batch layout reads before class/style writes. On large catalogues

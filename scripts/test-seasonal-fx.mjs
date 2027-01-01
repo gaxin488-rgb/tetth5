@@ -46,7 +46,7 @@ const disabled=fixture(date,false,{},"?seasonMotion=off");assert.equal(disabled.
 const reset=fixture(date,true,{"cz_season_snow":"on"},"?seasonMotion=auto");assert.equal(reset.active,0);
 const reload=fixture(date,true,Object.fromEntries(reset.storage));assert.equal(reload.active,0,"auto persists over legacy opt-in");
 const html=await readFile("public/index.html","utf8"),css=await readFile("public/seasonal-fx.css","utf8");
-assert.match(html,/seasonal-fx\.css\?v=8-cinema-holidays/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=8-cinema-holidays"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
+assert.match(html,/seasonal-fx\.css\?v=9-focus-priority/);assert.match(html,/type="module" src="\.\/seasonal-fx\.js\?v=9-focus-priority"/);assert.match(css,/pointer-events:none!important/);assert.doesNotMatch(css,/cz-snow-toggle/);assert.match(css,/prefers-reduced-motion:reduce/);
 console.log("PASS automatic seasonal effects: all 5 continuous, calendar, no toggle, watch disabled, visibility and reduced motion");
 
 // Every kind fades in/out and recycles before crossing the opposite edge.
@@ -77,5 +77,28 @@ const {posterColor}=await import("../public/cinema-ambient.js");
 const color=posterColor(new Uint8ClampedArray([220,35,20,255,210,45,30,255,20,20,20,255,255,255,255,255]));
 assert.ok(color[0]>color[1]*3);assert.ok(color[0]>color[2]*3);
 assert.equal(posterColor(new Uint8ClampedArray([0,0,0,255])),null);
-assert.match(html,/cinema-ambient.js\?v=1/);
+assert.match(html,/cinema-ambient.js\?v=2/);
 console.log("PASS holiday dates, cursor repulsion and poster palette");
+const held=fixture(date);held.tick(10);held.tick(60);const before=held.draws;
+held.docEvents.get("cz-backdrop-priority")({timeStamp:60});
+held.tick(90);held.tick(200);held.tick(330);assert.equal(held.draws,before,"decorative canvas remains frozen");assert.equal(held.active,1,"canvas stays visible");
+held.docEvents.get("cz-backdrop-priority")({timeStamp:330});held.tick(400);held.tick(609);assert.equal(held.draws,before,"rapid hovers extend the pause");
+held.tick(650);assert.ok(held.draws>before,"seasonal animation automatically resumes");
+assert.match(css,/body\[data-cz-backdrop-busy\]\{transition:none!important\}/);
+const {startPosterAmbient}=await import("../public/cinema-ambient.js");
+{
+  const events={},appEvents={},docEvents={},frames=new Map(),timers=new Map();let n=0,writes=0;
+  const img={complete:true,naturalWidth:640,src:"test.svg"};
+  const body={dataset:{},style:{setProperty(){writes++}}};
+  const app={contains:()=>true,querySelector:sel=>sel.includes("watch-page")?null:{querySelector:()=>img},addEventListener:(k,v)=>appEvents[k]=v};
+  const ctx={drawImage(){},getImageData(){return {data:new Uint8ClampedArray([220,35,20,255])}}};
+  const doc={body,getElementById:()=>app,createElement:()=>({getContext:()=>ctx}),addEventListener:(k,v)=>docEvents[k]=v};
+  const win={location:{hash:"#home"},requestAnimationFrame(fn){frames.set(++n,fn);return n},cancelAnimationFrame(id){frames.delete(id)},setTimeout(fn){timers.set(++n,fn);return n},clearTimeout(id){timers.delete(id)},addEventListener:(k,v)=>events[k]=v};
+  startPosterAmbient(win,doc);assert.equal(frames.size,1);
+  docEvents["cz-backdrop-priority"]();assert.equal(frames.size,0);assert.equal(body.dataset.czBackdropBusy,"true");
+  appEvents.pointerover({pointerType:"mouse",target:{closest:()=>({querySelector:()=>img})}});assert.equal(frames.size,0);
+  docEvents["cz-backdrop-priority"]();assert.equal(timers.size,1,"priority renews instead of stacking");
+  for(const [id,fn] of [...timers]){timers.delete(id);fn()}assert.equal(body.dataset.czBackdropBusy,undefined);assert.equal(frames.size,1);
+  for(const [id,fn] of [...frames]){frames.delete(id);fn()}assert.ok(writes>0,"lighting resumes after motion");
+}
+console.log("PASS backdrop priority suspends decorative painting and resumes automatically");

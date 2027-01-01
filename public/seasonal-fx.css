@@ -48,3 +48,7 @@ body:not([data-cz-season]) .cz-poster-projection{display:none}
 @media(max-width:820px){.cz-poster-projection{width:84vw;height:280px;filter:blur(65px) saturate(1.25)}}
 @media(prefers-reduced-motion:reduce){body[data-cz-season],.cz-poster-projection{transition:none}}
 @media print{.cz-poster-projection{display:none!important}}
+
+/* Suppress ongoing decorative color fades during the short backdrop scale. */
+body[data-cz-backdrop-busy]{transition:none!important}
+body[data-cz-backdrop-busy] .cz-poster-projection{transition:none!important}

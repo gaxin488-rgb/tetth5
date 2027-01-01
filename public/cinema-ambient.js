@@ -25,7 +25,7 @@ export function startPosterAmbient(win=window,doc=document){
   const sample=doc.createElement("canvas"),cache=new WeakMap();
   const style=doc.body.style,cardSelector=".movie-card,.cinema-feature,.detail-hero";
   const imageSelector="img[data-cz-poster-image],img.detail-poster";
-  let hover=null,focus=null,selected=null,raf=0,last="",projectionImg=null,projectionSrc="",layerIndex=0;
+  let hover=null,focus=null,selected=null,raf=0,last="",projectionImg=null,projectionSrc="",layerIndex=0,quietTimer=0,quiet=false;
   const layers=[];
   function clearProjection(){
     for(const c of layers)c.style.opacity="0";
@@ -70,19 +70,35 @@ export function startPosterAmbient(win=window,doc=document){
   }
   function refresh(){
     raf=0;
+    if(quiet)return;
     if(!eligible()){hover=focus=selected=null;set(null);return;}
     if(hover&&!app.contains(hover))hover=null;if(focus&&!app.contains(focus))focus=null;
     selected=(hover||focus||app.querySelector(".detail-hero,.cinema-feature"))?.querySelector(imageSelector)||null;
     set(color(selected),selected);
   }
-  function queue(){if(!raf)raf=win.requestAnimationFrame(refresh);}
+  function queue(){if(!quiet&&!raf)raf=win.requestAnimationFrame(refresh);}
+  // Keep the current lighting visible and defer palette sampling until the
+  // hovered backdrop has finished moving; repeated hovers extend the lease.
+  function prioritize(){
+    if(!quiet){quiet=true;doc.body.dataset.czBackdropBusy='true';}
+    if(raf){win.cancelAnimationFrame(raf);raf=0;}
+    if(quietTimer)win.clearTimeout(quietTimer);
+    quietTimer=win.setTimeout(()=>{
+      quietTimer=0;quiet=false;delete doc.body.dataset.czBackdropBusy;queue();
+    },280);
+  }
+  function releasePriority(){
+    if(quietTimer)win.clearTimeout(quietTimer);
+    quietTimer=0;quiet=false;delete doc.body.dataset.czBackdropBusy;
+  }
+  doc.addEventListener('cz-backdrop-priority',prioritize);
   const card=node=>node?.closest?.(cardSelector);
   app.addEventListener("pointerover",e=>{if(e.pointerType==="touch")return;const c=card(e.target);if(c&&c!==hover){hover=c;queue();}},{passive:true});
   app.addEventListener("pointerout",e=>{if(e.pointerType==="touch")return;if(hover&&!hover.contains(e.relatedTarget)){hover=card(e.relatedTarget)||null;queue();}},{passive:true});
   app.addEventListener("focusin",e=>{focus=card(e.target)||null;queue();});
   app.addEventListener("focusout",e=>{focus=card(e.relatedTarget)||null;queue();});
   app.addEventListener("load",e=>{if(e.target===selected||e.target?.matches?.(imageSelector))queue();},true);
-  win.addEventListener("hashchange",()=>{hover=focus=selected=null;queue();});
+  win.addEventListener("hashchange",()=>{releasePriority();hover=focus=selected=null;queue();});
   if(typeof win.MutationObserver==="function")new win.MutationObserver(queue).observe(app,{childList:true,subtree:false});
   queue();
 }

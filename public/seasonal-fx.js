@@ -108,7 +108,7 @@ function drawParticle(ctx,p,kind,w,h,t,fade,pointer,ts){
 export function startSeasonalEffects(win=window,doc=document,now=()=>new Date()){
   if(!doc.body||!win.matchMedia||!win.requestAnimationFrame)return;
   const motion=win.matchMedia("(prefers-reduced-motion: reduce)"),app=doc.getElementById?.("app");
-  let canvas=null,raf=0,route=null,running=false,preference="auto",pointer=null;
+  let canvas=null,raf=0,route=null,running=false,preference="auto",pointer=null,priorityUntil=0;
   // Respect OS accessibility settings. Preserve a previous explicit opt-in
   // (including the former snow button) without rendering a new menu control.
   // A direct link ?seasonMotion=on/off is optional and persists per browser.
@@ -143,11 +143,18 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
       p.sprite=sprites.get(key);
     }
     const paintHoliday=holidayPainter(doc,holiday,w,h);
-    let begin=null,last=-Infinity;running=true;
+    let begin=null,last=-Infinity,pausedAt=null;running=true;
     const frame=ts=>{
       raf=0;
       if(!running||doc.hidden||!eligible()||!allowed()){stop();return;}
       if(begin===null)begin=ts;
+      // Freeze the existing particles instead of clearing them or painting
+      // another full-screen canvas during the short backdrop animation.
+      if(ts<priorityUntil){
+        if(pausedAt===null)pausedAt=ts;
+        raf=win.requestAnimationFrame(frame);return;
+      }
+      if(pausedAt!==null){begin+=ts-pausedAt;pausedAt=null;last=-Infinity;}
       if(ts-last>=32){
         last=ts;ctx.clearRect(0,0,w,h);
         const elapsed=(ts-begin)/1000,fade=Math.min(1,elapsed/.4);
@@ -172,7 +179,10 @@ export function startSeasonalEffects(win=window,doc=document,now=()=>new Date())
     if(route===key&&!force&&!allowed())return;
     route=key;stop();if(!doc.hidden&&allowed())launch(season,holiday);
   }
-  win.addEventListener("hashchange",()=>update());
+  doc.addEventListener('cz-backdrop-priority',event=>{
+    priorityUntil=Math.max(priorityUntil,(win.performance?.now?.()??event.timeStamp??0)+280);
+  });
+  win.addEventListener("hashchange",()=>{priorityUntil=0;update();});
   win.addEventListener("pointermove",e=>{
     if(e.pointerType!=="touch"&&running&&isSnowSeason(doc.body.dataset.czSeason))
       pointer={x:e.clientX,y:e.clientY,time:win.performance?.now?.()??e.timeStamp};
