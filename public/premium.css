@@ -716,18 +716,16 @@ body{font-family:"CZ Geist",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe U
     display:block;opacity:0;pointer-events:none;transform:scale(1.035);
   }
   .cinema-card.cz-card-focused{z-index:80}
-  .cinema-card.cz-card-focused:first-child .cz-poster-media{transform-origin:left center}
-  .cinema-card.cz-card-focused:last-child .cz-poster-media{transform-origin:right center}
-  .cinema-card.cz-card-focused .poster-wrap > .cz-poster-media{
-    scale:1.32;box-shadow:0 12px 34px #0009;outline:1px solid #edc58065;
-  }
+  /* Keep the portrait still until the wide artwork has actually loaded. */
+  .cinema-card[data-cz-backdrop]:hover .poster-wrap > .cz-poster-media > [data-cz-poster-image]{transform:none!important;filter:none}
+  .cinema-card.cz-card-focused .poster-wrap > .cz-poster-media{outline:1px solid #edc58065}
   .cinema-card.cz-card-focused .poster-wrap > .cz-poster-media > img{transform:none;filter:none}
   .cinema-card.cz-card-wide .poster-wrap > .cz-poster-media{
     left:var(--cz-focus-x);top:var(--cz-focus-y);width:var(--cz-focus-w);height:var(--cz-focus-h);scale:1;
     box-shadow:0 18px 45px #000b;
   }
-  .cinema-card.cz-card-wide .poster-wrap > .cz-poster-media > .cz-focus-backdrop{opacity:1;transform:scale(1.025)}
-  .cinema-card.cz-card-wide .poster-wrap > .cz-poster-media > [data-cz-poster-image]{opacity:0}
+  .cinema-card.cz-card-wide .poster-wrap > .cz-poster-media > .cz-focus-backdrop{opacity:1;transform:none;transition:none}
+  .cinema-card.cz-card-wide .poster-wrap > .cz-poster-media > [data-cz-poster-image]{opacity:0;transition:none}
   .cinema-card.cz-card-wide .poster-play{opacity:1;background:linear-gradient(0deg,#0005,transparent 65%)}
   .cinema-card.cz-card-wide .poster-play .cz-icon{box-shadow:0 6px 24px #0008}
   .cinema-card[data-cz-backdrop] .poster-wrap > .quality{
@@ -745,10 +743,4 @@ body{font-family:"CZ Geist",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe U
   .cinema-card.cz-card-focused h3{color:var(--accent)}
 }
 
-/* Desktop CSS fallback: a clear portrait focus even before JS initializes or when artwork is unavailable. */
-@media(min-width:651px) and (any-hover:hover){
-  #app:not([data-cz-focus-ready]) :is(.cinema-shelf-track,.cinema-grid,.movie-grid,.movie-row):not(:has(>.cz-card-focused)) > .cinema-card[data-cz-backdrop]:hover{z-index:80}
-  #app:not([data-cz-focus-ready]) :is(.cinema-shelf-track,.cinema-grid,.movie-grid,.movie-row):not(:has(>.cz-card-focused)) > .cinema-card[data-cz-backdrop]:hover .poster-wrap > .cz-poster-media{scale:1.32;box-shadow:0 18px 45px #000b;outline:1px solid #edc58080}
-  #app:not([data-cz-focus-ready]) :is(.cinema-shelf-track,.cinema-grid,.movie-grid,.movie-row):not(:has(>.cz-card-focused)):has(>.cinema-card[data-cz-backdrop]:hover) > .cinema-card:not(:hover){opacity:.42;filter:blur(2px) saturate(.55)}
-}
 @media(prefers-reduced-motion:reduce){.cinema-card[data-cz-backdrop],.cinema-card[data-cz-backdrop] .poster-wrap > .cz-poster-media,.cinema-card[data-cz-backdrop] .poster-wrap > .cz-poster-media > img{transition:none!important}}

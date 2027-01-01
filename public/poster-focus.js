@@ -53,18 +53,10 @@
     const wrap=card.querySelector('.poster-wrap');
     const link=wrap?.querySelector('.cz-poster-media');
     if (!wrap || !link) return;
+    // Record the hovered card even if it cannot supply a backdrop, so a
+    // failed or absent image never repeatedly starts loading on mousemove.
     focused=card;
-    card.parentElement.classList.add('cz-focus-shelf');
-    const thisRevision=revision, r=rect(card);
-    // Only nearby cards in the same catalogue grid are softened.
-    for (const sibling of card.parentElement.children) {
-      if (sibling===card || !sibling.matches(cardSelector)) continue;
-      const n=rect(sibling);
-      if (Math.abs(n.left-r.left)<r.width*3.2 && Math.abs(n.top-r.top)<r.height*1.15)
-        neighbors.push(sibling);
-    }
-    for (const neighbor of neighbors) neighbor.classList.add('cz-card-dimmed');
-    card.classList.add('cz-card-focused');
+    const thisRevision=revision;
     const backdrop=card.dataset.czBackdrop;
     const poster=link.querySelector('[data-cz-poster-image]');
     if (!backdrop || backdrop===poster?.getAttribute('src') || !setGeometry(card,wrap)) return;
@@ -79,13 +71,24 @@
       img.decoding='async';
       img.onload=()=>{
         if (revision!==thisRevision || focused!==card || artwork!==img || !card.isConnected) return;
-        // An absent/portrait-only backdrop falls back to simple poster zoom.
+        // No portrait zoom fallback: stay normal until a wide image is ready.
         if (!img.naturalHeight || img.naturalWidth/img.naturalHeight<1.2) {
           img.remove(); artwork=null; return;
         }
         if (!setGeometry(card,wrap)) return;
         requestAnimationFrame(()=>{
-          if (revision===thisRevision && focused===card && card.isConnected) card.classList.add('cz-card-wide');
+          if (revision!==thisRevision || focused!==card || artwork!==img || !card.isConnected) return;
+          card.parentElement.classList.add('cz-focus-shelf');
+          const r=rect(card);
+          // Dim nearby cards only once the actual landscape artwork is ready.
+          for (const sibling of card.parentElement.children) {
+            if (sibling===card || !sibling.matches(cardSelector)) continue;
+            const n=rect(sibling);
+            if (Math.abs(n.left-r.left)<r.width*3.2 && Math.abs(n.top-r.top)<r.height*1.15)
+              neighbors.push(sibling);
+          }
+          for (const neighbor of neighbors) neighbor.classList.add('cz-card-dimmed');
+          card.classList.add('cz-card-focused','cz-card-wide');
         });
       };
       img.onerror=()=>{if(artwork===img){img.remove();artwork=null;}};
