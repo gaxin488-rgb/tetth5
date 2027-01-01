@@ -26,3 +26,17 @@ body[data-cz-season] .cinema-feature .cinema-kicker i{
   body[data-cz-season]{background:radial-gradient(ellipse at 100% 0%,var(--cz-season-glow),transparent 22rem),var(--bg)}
 }
 @media(prefers-reduced-motion:reduce),print{.cz-season-particles{display:none!important}}
+
+/* Telegram-inspired full-window snow, subtle enough to leave artwork readable.
+   The existing header gets one compact on/off icon, never a new menu. */
+.cz-season-particles.cz-season-snow{mask-image:none!important;opacity:.88}
+.cz-snow-toggle{
+  flex:0 0 32px;width:32px;height:32px;min-width:32px;padding:0;display:grid;
+  place-items:center;align-self:center;border:1px solid #c4e1fa20;border-radius:50%;
+  background:#111723;color:#cceaff;cursor:pointer;line-height:1;
+}
+.cz-snow-toggle[hidden]{display:none!important}
+.cz-snow-toggle[aria-pressed="false"]{color:#81909c;background:transparent;border-color:#ffffff12}
+.cz-snow-toggle:hover,.cz-snow-toggle:focus-visible{color:#fff;border-color:#b9dfff80;outline:2px solid #b9dfff80;outline-offset:2px}
+@media(max-width:900px){.cz-snow-toggle{width:28px;height:28px;min-width:28px;flex-basis:28px}.cz-snow-toggle svg{width:16px;height:16px}}
+@media(prefers-reduced-motion:reduce),print{.cz-snow-toggle{display:none!important}}
