@@ -142,7 +142,10 @@ export function pacedResponse(response,bytes,decision,{now=Date.now,sleep}={}){
           if(part.done){closed=true;controller.close();return;}
           pending=part.value;offset=0;
         }
-        const n=Math.min(65536,pending.length-offset);
+        // Limit each delayed chunk to roughly 250 ms worth of media.
+        // Small/low-bitrate fixtures must not wait for an entire 64 KiB block.
+        const quantum=Math.max(1,Math.floor(bytes/decision.units*0.25));
+        const n=Math.min(65536,quantum,pending.length-offset);
         const due=Math.max(0,((sent+n)/bytes*decision.units-decision.creditSeconds)/1.25*1000);
         const delay=Math.max(0,Math.ceil(started+due-now()));
         if(delay>0)await wait(delay);
@@ -152,7 +155,15 @@ export function pacedResponse(response,bytes,decision,{now=Date.now,sleep}={}){
     },
     async cancel(reason){closed=true;if(timer!==null)clearTimeout(timer);release?.();await reader.cancel(reason).catch(()=>{});}
   });
-  return new Response(stream,{status:response.status,statusText:response.statusText,headers:response.headers});
+  // Workers derive Content-Length from the body, not a manually set header.
+  // Preserve exact range length for native players when available.
+  let body=stream;
+  if(typeof FixedLengthStream!=="undefined"){
+    const fixed=new FixedLengthStream(bytes);
+    stream.pipeTo(fixed.writable).catch(()=>{});
+    body=fixed.readable;
+  }
+  return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers});
 }
 // Trusted origin metadata is deliberately optional: never use catalog defaults
 // or browser-supplied durations to throttle. Unknown media still contributes
