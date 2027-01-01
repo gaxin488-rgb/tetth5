@@ -70,9 +70,19 @@ function makeSprite(doc,kind,r,color,variant){
   }
   return {canvas:sprite,side};
 }
+// Each flake has its own travel range and lifetime; it disappears smoothly
+// before reaching an edge, then respawns invisibly. Summer mirrors the path.
+const smoothstep=n=>{n=Math.max(0,Math.min(1,n));return n*n*(3-2*n);};
+export function particleLifeAt(p,h,t,kind){
+  const distance=Math.max(1,(p.end-p.start)*h);
+  const progress=wrap(p.lifeOffset+Math.abs(p.vy)*t/distance,1);
+  const y=(p.start+(p.end-p.start)*progress)*h;
+  const opacity=smoothstep(progress/.12)*smoothstep((1-progress)/(1-p.fadeStart));
+  return {y:kind==="summer"?h-y:y,opacity,progress};
+}
 function makeParticle(w,h,kind,i){
   const theme=THEMES[kind],radius=Math.round(rand(...theme.size)*2)/2;
-  return {x:rand(0,w),y:rand(0,h),r:radius,variant:i%3===0?0:1,
+  return {x:rand(0,w),start:rand(-.035,.16),end:rand(.46,.90),lifeOffset:Math.random(),fadeStart:rand(.58,.72),r:radius,variant:i%3===0?0:1,
     vx:rand(-10,10),vy:rand(...theme.speed)*(kind==="summer"?-1:1),
     phase:rand(0,Math.PI*2),spin:rand(-.36,.36),color:theme.colors[i%theme.colors.length],
     alpha:rand(.46,.90)};
@@ -80,10 +90,10 @@ function makeParticle(w,h,kind,i){
 function drawParticle(ctx,p,kind,w,h,t,fade){
   if(!p.sprite)return;
   const edge=32,x=wrap(p.x+p.vx*t+Math.sin(p.phase+t*.7)*(kind==="autumn"?22:13),w+edge)-edge/2;
-  const y=wrap(p.y+p.vy*t,h+edge)-edge/2;
+  const {y,opacity}=particleLifeAt(p,h,t,kind);
   const glow=kind==="summer"?.40+.60*Math.sin(p.phase+t*1.4)**2:1;
   ctx.save();ctx.translate(x,y);if(kind!=="summer")ctx.rotate(p.phase+p.spin*t);
-  ctx.globalAlpha=p.alpha*fade*glow;
+  ctx.globalAlpha=p.alpha*fade*glow*opacity;
   ctx.drawImage(p.sprite.canvas,-p.sprite.side/2,-p.sprite.side/2,p.sprite.side,p.sprite.side);ctx.restore();
 }
 export function startSeasonalEffects(win=window,doc=document,now=()=>new Date()){
